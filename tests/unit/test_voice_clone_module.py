@@ -65,7 +65,7 @@ class TestFreeVCPipeline:
         src.write_bytes(b"a")
         ref.write_bytes(b"b")
 
-        def fake_wav(s, d):
+        def fake_wav(s, d, *a):
             Path(d).write_bytes(b"RIFF")
 
         with patch("bot.voice_clone._convert_to_wav", side_effect=fake_wav), patch(
@@ -136,9 +136,8 @@ class TestVoiceRefsDirEnv:
 class TestCloneEqVoiceNote:
     def test_eq_filter_documents_shelves(self):
         assert "lowshelf" in CLONE_EQ_FILTER
-        assert "highshelf" in CLONE_EQ_FILTER
         assert "g=2" in CLONE_EQ_FILTER
-        assert "g=-2" in CLONE_EQ_FILTER
+        assert "highshelf" not in CLONE_EQ_FILTER  # treble cut removed
 
     def test_apply_eq_and_convert_invokes_ffmpeg(self, tmp_path):
         src = tmp_path / "clone.mp3"

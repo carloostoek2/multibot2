@@ -1,10 +1,13 @@
-"""True voice-to-voice cloning via Replicate FreeVC (timbre swap, keep prosody).
+"""True voice-to-voice cloning: Seed-VC (self-hosted) or FreeVC (Replicate).
 
 Pipeline:
-1. Convert Telegram source (OGG/Opus) and reference to a FreeVC-friendly format (WAV).
-2. Run jagilley/free-vc with model_type FreeVC (24kHz) — changes timbre only.
-3. Download the result and normalize to MP3.
-4. Post-process (EQ + OGG Opus) for Telegram reply_voice (voice-note bubble).
+1. Convert the Telegram source and the saved reference to WAV.
+2. Run Seed-VC V2 timbre-only conversion (default) or FreeVC 24 kHz.
+3. Normalize to MP3.
+4. Post-process (EQ + OGG Opus) for a Telegram reply_voice (voice-note bubble).
+
+Seed-VC's timbre-only mode (convert_style=false) keeps the source words and
+prosody; the AR style/accent branch is opt-in because it can re-generate words.
 
 Reference audio is stored on disk under data/voice_refs/{user_id}/
 (or $VOICE_REFS_DIR/{user_id}/ when that env is set — use a Railway Volume).
@@ -35,6 +38,16 @@ FREEVC_MODEL_TYPE = "FreeVC (24kHz)"
 # Default relative path (local / CWD). Override with VOICE_REFS_DIR for persistent volumes.
 _DEFAULT_VOICE_REFS_DIR = Path("data") / "voice_refs"
 REF_FILENAME = "reference.mp3"
+# Lossless copy used for cloning (MP3 stays for back-compat / has_reference).
+REF_LOSSLESS_FILENAME = "reference.flac"
+
+# Reference clean-up before cloning: drop pauses (Seed-VC only reads the first
+# ~25 s, so silence wastes context) and normalise loudness.
+REF_PREP_FILTER = (
+    "silenceremove=start_periods=1:start_threshold=-45dB:"
+    "stop_periods=-1:stop_duration=0.4:stop_threshold=-45dB,"
+    "loudnorm=I=-20:TP=-2:LRA=11"
+)
 
 # Default timeout for the FreeVC Replicate call (seconds). FreeVC can take ~4 min.
 DEFAULT_CLONE_TIMEOUT = 300
@@ -43,8 +56,27 @@ DEFAULT_CLONE_TIMEOUT = 300
 # --- Seed-VC (self-hosted HTTP backend, e.g. Colab tunnel) -------------------
 DEFAULT_SEEDVC_URL_FILE = "/home/ubuntu/seedvc-colab/url.txt"
 DEFAULT_SEEDVC_API_KEY_FILE = "/home/ubuntu/seedvc-colab/api_key"
-SEEDVC_CONVERT_TIMEOUT = 120.0
+# Offline conversion at 50 steps can take longer than 2 min on an L4 for long
+# notes; the handler already allows 300 s, so do not cut the request short here.
+SEEDVC_CONVERT_TIMEOUT = 300.0
 SEEDVC_HEALTH_TIMEOUT = 3.0
+# Upstream: 25 = default, 30-50 = best quality (offline use). 50 is the quality
+# preset; lower it only if latency matters. 10 is the real-time preset.
+DEFAULT_SEEDVC_DIFFUSION_STEPS = 50
+# (form field, env override, default) — Seed-VC V2 inference_v2 settings.
+SEEDVC_V2_PARAMS = (
+    # Keep the source pronunciation. convert_style=true regenerates accent and
+    # emotion with the AR model, which is what made words drift/robotic in
+    # Spanish; false does timbre-only conversion (the upstream default).
+    ("convert_style", "SEEDVC_CONVERT_STYLE", "false"),
+    # Higher intelligibility guidance keeps the source content; similarity
+    # trades a little naturalness for a closer match to the reference timbre.
+    ("intelligibility_cfg_rate", "SEEDVC_INTELLIGIBILITY_CFG", "0.9"),
+    ("similarity_cfg_rate", "SEEDVC_SIMILARITY_CFG", "0.8"),
+    ("top_p", "SEEDVC_TOP_P", "0.9"),
+    ("temperature", "SEEDVC_TEMPERATURE", "1.0"),
+    ("repetition_penalty", "SEEDVC_REPETITION_PENALTY", "1.0"),
+)
 # On-demand daemon (seedvc-ondemand.service): touch start_request, read state.
 DEFAULT_SEEDVC_START_REQUEST_FILE = "/home/ubuntu/seedvc-colab/start_request"
 DEFAULT_SEEDVC_STATE_FILE = "/home/ubuntu/seedvc-colab/state"
@@ -125,6 +157,11 @@ def save_reference(user_id: int, source_path: str | Path) -> Path:
     except Exception as exc:
         logger.exception("Failed to save voice reference for user %s: %s", user_id, exc)
         raise VoiceCloneError("No pude guardar la voz de referencia.") from exc
+    try:
+        _convert_to_flac(source_path, dest_dir / REF_LOSSLESS_FILENAME)
+    except Exception as exc:  # lossless copy is a bonus; the MP3 still works
+        (dest_dir / REF_LOSSLESS_FILENAME).unlink(missing_ok=True)
+        logger.warning("Lossless reference copy failed for user %s: %s", user_id, exc)
 
     if not dest_path.is_file() or dest_path.stat().st_size == 0:
         raise VoiceCloneError("No pude guardar la voz de referencia.")
@@ -136,10 +173,29 @@ def save_reference(user_id: int, source_path: str | Path) -> Path:
 def clear_reference(user_id: int) -> bool:
     """Delete the user's reference if present. Returns True if deleted."""
     path = get_user_ref_path(user_id)
+    (path.parent / REF_LOSSLESS_FILENAME).unlink(missing_ok=True)
     if path.is_file():
         path.unlink()
         return True
     return False
+
+
+def best_reference_source(reference_path: str | Path) -> Path:
+    """Prefer the lossless sibling (reference.flac) of a saved reference MP3."""
+    reference_path = Path(reference_path)
+    flac = reference_path.with_name(REF_LOSSLESS_FILENAME)
+    if reference_path.name == REF_FILENAME and flac.is_file() and flac.stat().st_size > 0:
+        return flac
+    return reference_path
+
+
+def _convert_to_flac(src: Path, dest: Path) -> None:
+    """Lossless mono 44.1 kHz copy of the reference (no MP3 artefacts in the timbre)."""
+    cmd = ["ffmpeg", "-y", "-i", str(src), "-vn", "-ac", "1", "-ar", "44100", "-c:a", "flac", str(dest)]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+    if result.returncode != 0:
+        logger.error("ffmpeg failed converting %s to flac: %s", src, result.stderr[-500:])
+        raise VoiceCloneError("No pude guardar la voz de referencia.")
 
 
 def _convert_to_mp3(src: Path, dest: Path) -> None:
@@ -172,14 +228,15 @@ def _convert_to_mp3(src: Path, dest: Path) -> None:
         raise VoiceCloneError("No pude convertir el audio de referencia a MP3.")
 
 
-def _convert_to_wav(src: Path, dest: Path) -> None:
-    """Convert any audio input to 16-bit PCM WAV (FreeVC-friendly)."""
+def _convert_to_wav(src: Path, dest: Path, audio_filter: Optional[str] = None) -> None:
+    """Convert any audio input to 16-bit PCM WAV for the clone backends."""
     cmd = [
         "ffmpeg",
         "-y",
         "-i",
         str(src),
         "-vn",
+        *(["-af", audio_filter] if audio_filter else []),
         "-acodec",
         "pcm_s16le",
         "-ar",
@@ -445,7 +502,7 @@ def run_seedvc_http(
     reference_path: str | Path,
     *,
     output_path: Optional[str | Path] = None,
-    diffusion_steps: int = 10,
+    diffusion_steps: Optional[int] = None,
     pitch_shift: int = 0,
     timeout: float = SEEDVC_CONVERT_TIMEOUT,
     correlation_id: Optional[str] = None,
@@ -468,7 +525,13 @@ def run_seedvc_http(
     out = Path(output_path) if output_path else source_wav.with_name(f"{source_wav.stem}_seedvc.wav")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    logger.info("[%s] Seed-VC convert steps=%s pitch=%s", cid, diffusion_steps, pitch_shift)
+    if diffusion_steps is None:
+        diffusion_steps = int(_float_env("SEEDVC_DIFFUSION_STEPS", DEFAULT_SEEDVC_DIFFUSION_STEPS))
+    form = {"diffusion_steps": str(int(diffusion_steps)), "pitch_shift": str(int(pitch_shift))}
+    # V2-only knobs (a V1 server ignores unknown form fields).
+    for key, env, default in SEEDVC_V2_PARAMS:
+        form[key] = (os.getenv(env) or default).strip()
+    logger.info("[%s] Seed-VC convert %s", cid, form)
     try:
         with open(source_wav, "rb") as sf, open(reference_path, "rb") as rf, _http_client(timeout) as client:
             resp = client.post(
@@ -478,7 +541,7 @@ def run_seedvc_http(
                     "source": (source_wav.name, sf, "audio/wav"),
                     "reference": (reference_path.name, rf, "audio/wav"),
                 },
-                data={"diffusion_steps": str(int(diffusion_steps)), "pitch_shift": str(int(pitch_shift))},
+                data=form,
             )
     except Exception as exc:
         logger.warning("[%s] Seed-VC request failed: %s", cid, type(exc).__name__)
@@ -529,7 +592,7 @@ def clone_voice_pipeline(
     correlation_id: Optional[str] = None,
     backend: Optional[str] = None,
 ) -> Path:
-    """Full FreeVC pipeline: convert → FreeVC 24kHz → download → MP3 on disk.
+    """Full voice-clone pipeline: prepare audio → Seed-VC/FreeVC → MP3 on disk.
 
     Args:
         source_audio_path: Voice note / content whose rhythm/prosody to keep.
@@ -572,7 +635,11 @@ def clone_voice_pipeline(
         _convert_to_wav(source_audio_path, src_wav)
 
         logger.info("[%s] Voice clone: converting reference to WAV", cid)
-        _convert_to_wav(reference_path, ref_wav)
+        try:
+            _convert_to_wav(best_reference_source(reference_path), ref_wav, REF_PREP_FILTER)
+        except VoiceCloneError:
+            logger.warning("[%s] Reference clean-up failed; using raw reference", cid)
+            _convert_to_wav(reference_path, ref_wav)
 
         raw_path: Optional[Path] = None
         if backend == BACKEND_SEEDVC:
@@ -629,9 +696,13 @@ def clone_voice_pipeline(
             os.environ["REPLICATE_API_TOKEN"] = previous
 
 
-# Post-clone EQ for Telegram voice note (mid band left flat):
-# lowshelf @ 150 Hz +2 dB (bass), highshelf @ 4 kHz −2 dB (treble).
-CLONE_EQ_FILTER = "lowshelf=f=150:t=q:w=0.707:g=2,highshelf=f=4000:t=q:w=0.707:g=-2"
+# Post-clone EQ for Telegram voice note: lowshelf @ 150 Hz +2 dB (body).
+# The old highshelf −2 dB @ 4 kHz was removed: Seed-VC already rolls off
+# above ~8–11 kHz, so cutting treble made the clone sound duller.
+CLONE_EQ_FILTER = "lowshelf=f=150:t=q:w=0.707:g=2"
+# Opus settings for the delivered voice note (was 24k/voip, measurably lossy).
+VOICE_NOTE_BITRATE = "48k"
+VOICE_NOTE_APPLICATION = "audio"
 
 
 def apply_eq_and_convert_to_voice_note(src: Path, dest: Path) -> Path:
@@ -671,13 +742,13 @@ def apply_eq_and_convert_to_voice_note(src: Path, dest: Path) -> Path:
         "-c:a",
         "libopus",
         "-b:a",
-        "24k",
+        VOICE_NOTE_BITRATE,
         "-ar",
         "48000",
         "-ac",
         "1",
         "-application",
-        "voip",
+        VOICE_NOTE_APPLICATION,
         "-vbr",
         "on",
         str(dest),

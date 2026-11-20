@@ -7,6 +7,29 @@ La idea no es listar cada modificación del código, sino dejar constancia de la
 ---
 
 
+Clonar voz: timbre-only, 50 pasos y más guía de contenido — 2026-11-20
+
+El clon seguía sonando metálico y cambiaba palabras. La causa principal era `convert_style=true`: en Seed-VC V2 activa la rama AR, que **regenera** acento y emoción en vez de conservar el contenido del audio original. El valor por defecto de Seed-VC es `false` (conversión de timbre). Además, 25 pasos es el valor por defecto, no el de calidad: el propio proyecto recomienda 30–50 para máxima calidad cuando no hay prisa.
+
+- **Bot:** `SEEDVC_CONVERT_STYLE=false`, 50 pasos (`SEEDVC_DIFFUSION_STEPS`), `SEEDVC_INTELLIGIBILITY_CFG=0.9` y `SEEDVC_SIMILARITY_CFG=0.8`. El plazo de `/convert` sube de 120 s a 300 s para que 50 pasos no se corten en notas largas.
+- **Servidor** (`/home/ubuntu/seedvc-colab/seedvc_cli.ipynb`, respaldo en `.bak-v2-25steps`): `convert_style` y los pasos por defecto también pasan a `false`/50, para que cualquier cliente que no envíe los campos obtenga el preset de calidad.
+- **Por qué no basta con Seed-VC en español:** su extractor de contenido V2 usa `facebook/hubert-large-ll60k` (entrenado en inglés) y el proyecto está archivado desde 2025-04. Hay casos reportados de problemas con la /r/ y /rr/ en español. Si tras este cambio la pronunciación sigue fallando, la vía correcta es ASR + TTS zero-shot en español (CosyVoice 3, Chatterbox Multilingual V3 o Confucius4-TTS), no seguir subiendo pasos.
+
+---
+
+
+Clonar voz pasa a Seed-VC V2 con 25 pasos y entrega con menos pérdida — 2026-11-20
+
+El clon sonaba peor que con FreeVC. El servidor usaba Seed-VC **V1** con **10 pasos** de difusión, que es el ajuste pensado para tiempo real. Con la misma nota medimos calidad estimada (SQUIM PESQ) y parecido con la voz de referencia (ECAPA): FreeVC 4.05 / 0.55, V1 con 10 pasos 1.97 / 0.67, y subir V1 a 25–60 pasos no limpiaba el audio. **V2 con 25 pasos** quedó en 2.92 / 0.65.
+
+- **Servidor** (`/home/ubuntu/seedvc-colab/seedvc_cli.ipynb`, respaldo en `.bak-v1`): carga Seed-VC V2 por defecto (`SEEDVC_MODELO=v1` vuelve al anterior). `/convert` acepta `convert_style`, `intelligibility_cfg_rate`, `similarity_cfg_rate`, `top_p`, `temperature` y `repetition_penalty`, y `/health` informa el modelo.
+- **Bot:** 25 pasos por defecto (`SEEDVC_DIFFUSION_STEPS`) y parámetros de V2 configurables por env (ver `.env.example`).
+- **Referencia:** `/voz_ref` guarda además `reference.flac` (sin pérdida), que se prefiere al clonar. Antes de enviarla se le quitan los silencios (Seed-VC solo lee los primeros ~25 s) y se normaliza el volumen.
+- **Entrega:** se quita el recorte de agudos (highshelf −2 dB @ 4 kHz) y la nota de voz pasa de Opus 24 kbps `voip` a 48 kbps `audio`.
+
+---
+
+
 Clonar voz usa Seed-VC propio, lo arranca bajo demanda y cae a FreeVC si no está — 2026-10-26
 
 FreeVC en Replicate tarda de 3 a 5 minutos por nota. Ahora el bot puede usar un servidor Seed-VC propio por HTTP (por ejemplo, detrás de un túnel de Colab), que debería tardar menos de un minuto, y Replicate queda como respaldo.

@@ -19,6 +19,9 @@ def seedvc_files(tmp_path, monkeypatch):
     monkeypatch.setenv("SEEDVC_URL_FILE", str(url_file))
     monkeypatch.setenv("SEEDVC_API_KEY_FILE", str(key_file))
     monkeypatch.delenv("VOICE_CLONE_BACKEND", raising=False)
+    monkeypatch.delenv("SEEDVC_DIFFUSION_STEPS", raising=False)
+    for _field, env, _default in vc.SEEDVC_V2_PARAMS:
+        monkeypatch.delenv(env, raising=False)
     src = tmp_path / "src.wav"; src.write_bytes(b"RIFFsrc")
     ref = tmp_path / "ref.wav"; ref.write_bytes(b"RIFFref")
     return {"url_file": url_file, "src": src, "ref": ref, "tmp": tmp_path}
@@ -110,7 +113,7 @@ def test_resolve_backend(seedvc_files, monkeypatch):
 @pytest.fixture
 def pipeline_stubs(monkeypatch):
     calls = {"seedvc": 0, "freevc": 0}
-    monkeypatch.setattr(vc, "_convert_to_wav", lambda s, d: Path(d).write_bytes(b"RIFF"))
+    monkeypatch.setattr(vc, "_convert_to_wav", lambda s, d, *a: Path(d).write_bytes(b"RIFF"))
     monkeypatch.setattr(vc, "_convert_to_mp3", lambda s, d: Path(d).write_bytes(b"MP3"))
     def fake_dl(url, dest):
         Path(dest).write_bytes(b"RIFFrep"); return Path(dest)
@@ -170,3 +173,68 @@ def test_pipeline_auto_health_down_uses_replicate(seedvc_files, monkeypatch, pip
     vc.clone_voice_pipeline(seedvc_files["src"], seedvc_files["ref"],
                             seedvc_files["tmp"] / "o.mp3", api_token="r8_dummy")
     assert pipeline_stubs == {"seedvc": 0, "freevc": 1}
+
+
+def test_seedvc_sends_v2_params_and_default_steps(seedvc_files, monkeypatch):
+    monkeypatch.delenv("SEEDVC_DIFFUSION_STEPS", raising=False)
+    monkeypatch.delenv("SEEDVC_CONVERT_STYLE", raising=False)
+    captured = {}
+
+    class _Resp:
+        status_code = 200
+        content = b"RIFFdata"
+
+    class _Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, headers=None, files=None, data=None):
+            captured.update(data)
+            return _Resp()
+
+    monkeypatch.setattr(vc, "_http_client", lambda timeout: _Client())
+    vc.run_seedvc_http(seedvc_files["src"], seedvc_files["ref"])
+    assert captured["diffusion_steps"] == str(vc.DEFAULT_SEEDVC_DIFFUSION_STEPS) == "50"
+    # Timbre-only: the AR style/accent branch is what made Spanish words drift.
+    assert captured["convert_style"] == "false"
+    assert captured["intelligibility_cfg_rate"] == "0.9"
+    assert captured["similarity_cfg_rate"] == "0.8"
+
+
+def test_seedvc_v2_params_are_env_overridable(seedvc_files, monkeypatch):
+    monkeypatch.setenv("SEEDVC_DIFFUSION_STEPS", "30")
+    monkeypatch.setenv("SEEDVC_CONVERT_STYLE", "true")
+    monkeypatch.setenv("SEEDVC_INTELLIGIBILITY_CFG", "0.7")
+    captured = {}
+
+    class _Resp:
+        status_code = 200
+        content = b"RIFFdata"
+
+    class _Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, headers=None, files=None, data=None):
+            captured.update(data)
+            return _Resp()
+
+    monkeypatch.setattr(vc, "_http_client", lambda timeout: _Client())
+    vc.run_seedvc_http(seedvc_files["src"], seedvc_files["ref"])
+    assert captured["diffusion_steps"] == "30"
+    assert captured["convert_style"] == "true"
+    assert captured["intelligibility_cfg_rate"] == "0.7"
+
+
+def test_best_reference_prefers_flac(tmp_path):
+    mp3 = tmp_path / vc.REF_FILENAME
+    mp3.write_bytes(b"x")
+    assert vc.best_reference_source(mp3) == mp3
+    (tmp_path / vc.REF_LOSSLESS_FILENAME).write_bytes(b"fLaC")
+    assert vc.best_reference_source(mp3).name == vc.REF_LOSSLESS_FILENAME
