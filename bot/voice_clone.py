@@ -699,7 +699,13 @@ def clone_voice_pipeline(
 # Post-clone EQ for Telegram voice note: lowshelf @ 150 Hz +2 dB (body).
 # The old highshelf −2 dB @ 4 kHz was removed: Seed-VC already rolls off
 # above ~8–11 kHz, so cutting treble made the clone sound duller.
-CLONE_EQ_FILTER = "lowshelf=f=150:t=q:w=0.707:g=2"
+# The pre-gain + limiter avoid hard clipping: Seed-VC can peak at 0 dBFS and
+# the +2 dB shelf would push it further into distortion before Opus encoding.
+CLONE_EQ_FILTER = (
+    "volume=0.95,"
+    "lowshelf=f=150:t=q:w=0.707:g=2,"
+    "alimiter=limit=0.891:level=false:attack=5:release=50"
+)
 # Opus settings for the delivered voice note (was 24k/voip, measurably lossy).
 VOICE_NOTE_BITRATE = "48k"
 VOICE_NOTE_APPLICATION = "audio"

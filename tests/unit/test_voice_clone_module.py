@@ -50,7 +50,8 @@ class TestClonePipelineGating:
         src.write_bytes(b"a")
         ref.write_bytes(b"b")
 
-        with patch.dict("os.environ", {}, clear=False):
+        # Force Replicate so a live/local Seed-VC server cannot change the path.
+        with patch.dict("os.environ", {"VOICE_CLONE_BACKEND": "replicate"}):
             import os
             os.environ.pop("REPLICATE_API_TOKEN", None)
             with pytest.raises(VoiceCloneError, match="REPLICATE_API_TOKEN"):
@@ -138,6 +139,9 @@ class TestCloneEqVoiceNote:
         assert "lowshelf" in CLONE_EQ_FILTER
         assert "g=2" in CLONE_EQ_FILTER
         assert "highshelf" not in CLONE_EQ_FILTER  # treble cut removed
+        # Seed-VC peaks at 0 dBFS; keep the +2 dB shelf from clipping Opus.
+        assert "volume=0.95" in CLONE_EQ_FILTER
+        assert "alimiter=limit=0.891:level=false" in CLONE_EQ_FILTER
 
     def test_apply_eq_and_convert_invokes_ffmpeg(self, tmp_path):
         src = tmp_path / "clone.mp3"
