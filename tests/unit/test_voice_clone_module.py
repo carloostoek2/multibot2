@@ -9,6 +9,7 @@ from bot.voice_clone import (
     FREEVC_MODEL,
     FREEVC_MODEL_TYPE,
     CLONE_EQ_FILTER,
+    _convert_to_wav,
     has_reference,
     save_reference,
     get_user_ref_path,
@@ -58,6 +59,19 @@ class TestClonePipelineGating:
                 clone_voice_pipeline(src, ref, out, api_token=None)
 
 
+class TestConvertToWav:
+    def test_limits_reference_duration(self, tmp_path):
+        src = tmp_path / "in.mp3"
+        src.write_bytes(b"x")
+        dest = tmp_path / "out.wav"
+        with patch("bot.voice_clone.subprocess.run") as run:
+            run.return_value.returncode = 0
+            _convert_to_wav(src, dest, "loudnorm", max_seconds=10)
+        cmd = run.call_args.args[0]
+        assert "-t" in cmd
+        assert cmd[cmd.index("-t") + 1] == "10.000"
+
+
 class TestFreeVCPipeline:
     def test_clone_pipeline_calls_freevc_only(self, tmp_path):
         src = tmp_path / "src.oga"
@@ -66,7 +80,7 @@ class TestFreeVCPipeline:
         src.write_bytes(b"a")
         ref.write_bytes(b"b")
 
-        def fake_wav(s, d, *a):
+        def fake_wav(s, d, *a, **k):
             Path(d).write_bytes(b"RIFF")
 
         with patch("bot.voice_clone._convert_to_wav", side_effect=fake_wav), patch(

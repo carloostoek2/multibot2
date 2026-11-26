@@ -113,7 +113,7 @@ def test_resolve_backend(seedvc_files, monkeypatch):
 @pytest.fixture
 def pipeline_stubs(monkeypatch):
     calls = {"seedvc": 0, "freevc": 0}
-    monkeypatch.setattr(vc, "_convert_to_wav", lambda s, d, *a: Path(d).write_bytes(b"RIFF"))
+    monkeypatch.setattr(vc, "_convert_to_wav", lambda s, d, *a, **k: Path(d).write_bytes(b"RIFF"))
     monkeypatch.setattr(vc, "_convert_to_mp3", lambda s, d: Path(d).write_bytes(b"MP3"))
     def fake_dl(url, dest):
         Path(dest).write_bytes(b"RIFFrep"); return Path(dest)

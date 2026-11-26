@@ -7,6 +7,18 @@ La idea no es listar cada modificación del código, sino dejar constancia de la
 ---
 
 
+Clonar voz: referencia de 10 s y límite real de Seed-VC en español — 2026-11-26
+
+La voz nueva sonaba muy limpia pero artificial. Buscando en la comunidad (GitHub issues, foros chinos/rusos/japoneses, Hugging Face y casos de doblaje) aparecen tres causas conocidas: el modelo V2 es de 22 kHz y su extractor de contenido es HuBERT entrenado en inglés; `convert_style=true` da naturalidad pero **re-genera** palabras; y los CFG altos añaden un brillo metálico. Con una frase natural de 15 s medimos WER: la rama de estilo quedó en **41–43%** (inventa palabras), y la rama timbre-only en **10.9% con referencia de 10 s**, 26.1% con 15 s/25 s, 19.6% con 8 s y 28.3% con 6 s. CFG 1.0 empeoró a 37%. Conclusión: Seed-VC no puede dar a la vez palabras fieles y emoción natural en español; 10 s es su mejor compromiso.
+
+- **Bot:** la referencia que se envía a Seed-VC se limita a **10 s** (`SEEDVC_REF_SECONDS`), no a los 25 s que lee el modelo; así se reduce el prefijo AR y el drift. Se mantiene `convert_style=false` y 0.9/0.8, que fue el mejor WER.
+- **Diagnóstico:** la rama de estilo no es una opción fiable para clonar contenido; la rama timbre-only es fiel en frases simples pero plana y sigue fallando en párrafos naturales. El techo es el modelo (22 kHz, contenido en inglés), no los pasos ni la GPU.
+- **Siguiente paso recomendado:** modo «máxima calidad» con TTS nativo de español (CosyVoice 3 / Confucius4-TTS / Chatterbox Multilingual V3 con finetune es-ES/es-MX) o pipeline Qwen3-TTS español → Seed-VC para el timbre. Seed-VC queda como modo «fiel al ritmo».
+- **Comunidad:** el issue #71 reporta un filtro robótico sobre todo en voces masculinas; la evaluación del propio proyecto admite DNSMOS algo por debajo de RVCv2; las pruebas rusas/japonesas prefieren el modelo de 44 kHz; los foros chinos avisan de que CFG alto produce metal; Vevo 1.5 es inestable y RVC necesita ~10 min de entrenamiento.
+
+---
+
+
 Clonar voz: timbre-only, 50 pasos y más guía de contenido — 2026-11-20
 
 El clon seguía sonando metálico y cambiaba palabras. La causa principal era `convert_style=true`: en Seed-VC V2 activa la rama AR, que **regenera** acento y emoción en vez de conservar el contenido del audio original. El valor por defecto de Seed-VC es `false` (conversión de timbre). Además, 25 pasos es el valor por defecto, no el de calidad: el propio proyecto recomienda 30–50 para máxima calidad cuando no hay prisa.

@@ -63,6 +63,10 @@ SEEDVC_HEALTH_TIMEOUT = 3.0
 # Upstream: 25 = default, 30-50 = best quality (offline use). 50 is the quality
 # preset; lower it only if latency matters. 10 is the real-time preset.
 DEFAULT_SEEDVC_DIFFUSION_STEPS = 50
+# V2's AR prefix grows with the reference; a long reference leaves little room
+# per source chunk and makes words drift. Measured on 15 s of natural Spanish:
+# 10 s ref -> 10.9% WER, 15 s -> 26.1%, 25 s -> 26.1%; 6 s/8 s were worse.
+DEFAULT_SEEDVC_REF_SECONDS = 10.0
 # (form field, env override, default) — Seed-VC V2 inference_v2 settings.
 SEEDVC_V2_PARAMS = (
     # Keep the source pronunciation. convert_style=true regenerates accent and
@@ -228,7 +232,12 @@ def _convert_to_mp3(src: Path, dest: Path) -> None:
         raise VoiceCloneError("No pude convertir el audio de referencia a MP3.")
 
 
-def _convert_to_wav(src: Path, dest: Path, audio_filter: Optional[str] = None) -> None:
+def _convert_to_wav(
+    src: Path,
+    dest: Path,
+    audio_filter: Optional[str] = None,
+    max_seconds: Optional[float] = None,
+) -> None:
     """Convert any audio input to 16-bit PCM WAV for the clone backends."""
     cmd = [
         "ffmpeg",
@@ -237,6 +246,7 @@ def _convert_to_wav(src: Path, dest: Path, audio_filter: Optional[str] = None) -
         str(src),
         "-vn",
         *(["-af", audio_filter] if audio_filter else []),
+        *(["-t", f"{max_seconds:.3f}"] if max_seconds else []),
         "-acodec",
         "pcm_s16le",
         "-ar",
@@ -635,11 +645,17 @@ def clone_voice_pipeline(
         _convert_to_wav(source_audio_path, src_wav)
 
         logger.info("[%s] Voice clone: converting reference to WAV", cid)
+        ref_seconds = _float_env("SEEDVC_REF_SECONDS", DEFAULT_SEEDVC_REF_SECONDS)
         try:
-            _convert_to_wav(best_reference_source(reference_path), ref_wav, REF_PREP_FILTER)
+            _convert_to_wav(
+                best_reference_source(reference_path),
+                ref_wav,
+                REF_PREP_FILTER,
+                max_seconds=ref_seconds,
+            )
         except VoiceCloneError:
             logger.warning("[%s] Reference clean-up failed; using raw reference", cid)
-            _convert_to_wav(reference_path, ref_wav)
+            _convert_to_wav(reference_path, ref_wav, max_seconds=ref_seconds)
 
         raw_path: Optional[Path] = None
         if backend == BACKEND_SEEDVC:
