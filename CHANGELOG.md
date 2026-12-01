@@ -7,6 +7,18 @@ La idea no es listar cada modificación del código, sino dejar constancia de la
 ---
 
 
+Clonar voz en T4: cuenta dedicada, timeouts y daemon consciente de conversiones — 2026-12-01
+
+La cuenta de Colab del clonador se agotó (0 unidades, solo T4) y el motor pasó a una cuenta dedicada, sin compartirla con comfy. En T4 el arranque en frío tarda ~2 min (hasta 4+ si Colab reintenta la asignación) y una conversión de 15 s a 50 pasos mide ~21 s; una nota larga puede superar los 180 s. Los dos primeros clones fallaron: el daemon mató la sesión a mitad de conversión (`inactivo 182 s ≥ 180 s` → `RemoteProtocolError`) y, en el reintento, el bot se rindió a los 150 s mientras Colab reintentaba la T4 (`Assignment request failed; retrying`), cayendo a Replicate, que está sin crédito (402).
+
+- **Cuenta aislada:** Seed-VC usa su propio keyring OAuth (`XDG_DATA_HOME=/home/ubuntu/seedvc-colab/.colab-keyring`) con `carlostoek2@gmail.com`. comfy conserva el keyring global y su cambio de cuenta manual.
+- **Daemon:** `IDLE_STOP` 180→900 y `START_TIMEOUT` 360→900. El servidor solo marcaba `last_request_ts` al empezar y al terminar, así que una conversión larga en T4 parecía inactividad. `server.py` ahora reporta `busy` con `idle_seconds=0` mientras convierte, lo que permite volver a bajar `IDLE_STOP` sin quemar cuota.
+- **Bot:** `SEEDVC_START_WAIT` 150→240 (default) y 300 en `.env`; `VOICE_CLONE_TIMEOUT` 360→600; `SEEDVC_CONVERT_TIMEOUT` 300→600. Medido en T4: pipeline completo 22.2 s con la sesión caliente.
+- **Fallback:** Replicate sigue sin crédito; con los tiempos nuevos el fallback deja de dispararse por arranques lentos.
+
+---
+
+
 Clonar voz: referencia de 10 s y límite real de Seed-VC en español — 2026-11-26
 
 La voz nueva sonaba muy limpia pero artificial. Buscando en la comunidad (GitHub issues, foros chinos/rusos/japoneses, Hugging Face y casos de doblaje) aparecen tres causas conocidas: el modelo V2 es de 22 kHz y su extractor de contenido es HuBERT entrenado en inglés; `convert_style=true` da naturalidad pero **re-genera** palabras; y los CFG altos añaden un brillo metálico. Con una frase natural de 15 s medimos WER: la rama de estilo quedó en **41–43%** (inventa palabras), y la rama timbre-only en **10.9% con referencia de 10 s**, 26.1% con 15 s/25 s, 19.6% con 8 s y 28.3% con 6 s. CFG 1.0 empeoró a 37%. Conclusión: Seed-VC no puede dar a la vez palabras fieles y emoción natural en español; 10 s es su mejor compromiso.

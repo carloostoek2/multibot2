@@ -3357,7 +3357,7 @@ async def _run_voice_clone_pipeline(
                 await status_message.edit_text(
                     "🗣️ Clonando voz (conserva ritmo)...\n\n"
                     + (
-                        "⏳ Esto debería tardar menos de un minuto. No canceles."
+                        "⏳ En T4 puede tardar 1–3 minutos. No canceles."
                         if use_seedvc
                         else "⏳ Esto puede tardar 3–5 minutos. No canceles."
                     ),

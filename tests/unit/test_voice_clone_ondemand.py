@@ -68,7 +68,7 @@ def test_timeout_falls_back_to_replicate(env, monkeypatch):
     ft = FakeTime()
     res, notes = _run(ft)
     assert res == vc.BACKEND_REPLICATE and notes
-    assert ft.now == 150
+    assert ft.now == vc.DEFAULT_SEEDVC_START_WAIT
 
 
 def test_cooldown_goes_to_replicate_immediately(env, monkeypatch):
@@ -110,7 +110,7 @@ def test_auto_without_token_keeps_waiting(env, monkeypatch):
     monkeypatch.setattr(vc, "seedvc_health", lambda: False)
     ft = FakeTime()
     res, _ = _run(ft, has_replicate_token=False)
-    assert res == vc.BACKEND_REPLICATE and ft.now == 150
+    assert res == vc.BACKEND_REPLICATE and ft.now == vc.DEFAULT_SEEDVC_START_WAIT
 
 
 def test_replicate_configured_skips_everything(env, monkeypatch):

@@ -56,9 +56,10 @@ DEFAULT_CLONE_TIMEOUT = 300
 # --- Seed-VC (self-hosted HTTP backend, e.g. Colab tunnel) -------------------
 DEFAULT_SEEDVC_URL_FILE = "/home/ubuntu/seedvc-colab/url.txt"
 DEFAULT_SEEDVC_API_KEY_FILE = "/home/ubuntu/seedvc-colab/api_key"
-# Offline conversion at 50 steps can take longer than 2 min on an L4 for long
-# notes; the handler already allows 300 s, so do not cut the request short here.
-SEEDVC_CONVERT_TIMEOUT = 300.0
+# Offline conversion at 50 steps takes ~21 s for 15 s of audio on a T4, but a
+# 3–5 min note can exceed 5 min. The server caps source at 5 min, so allow the
+# whole request to finish instead of a client-side abort.
+SEEDVC_CONVERT_TIMEOUT = 600.0
 SEEDVC_HEALTH_TIMEOUT = 3.0
 # Upstream: 25 = default, 30-50 = best quality (offline use). 50 is the quality
 # preset; lower it only if latency matters. 10 is the real-time preset.
@@ -84,7 +85,9 @@ SEEDVC_V2_PARAMS = (
 # On-demand daemon (seedvc-ondemand.service): touch start_request, read state.
 DEFAULT_SEEDVC_START_REQUEST_FILE = "/home/ubuntu/seedvc-colab/start_request"
 DEFAULT_SEEDVC_STATE_FILE = "/home/ubuntu/seedvc-colab/state"
-DEFAULT_SEEDVC_START_WAIT = 150.0  # max wait for model_loaded after requesting start
+# Normal cold start is ~2 min, but Colab retries T4 assignment under capacity
+# pressure and can exceed 4 min; 150 s made the bot fall back too early.
+DEFAULT_SEEDVC_START_WAIT = 240.0  # max wait for model_loaded after requesting start
 DEFAULT_SEEDVC_POLL_INTERVAL = 5.0
 # 'down' right after touching start_request is normal until the daemon's next
 # loop flips it to 'starting'; give it this grace before falling back.
