@@ -51,7 +51,7 @@ class TestClonePipelineGating:
         src.write_bytes(b"a")
         ref.write_bytes(b"b")
 
-        # Force Replicate so a live/local Seed-VC server cannot change the path.
+        # Force Replicate so a live/local FreeVC server cannot change the path.
         with patch.dict("os.environ", {"VOICE_CLONE_BACKEND": "replicate"}):
             import os
             os.environ.pop("REPLICATE_API_TOKEN", None)
@@ -149,13 +149,15 @@ class TestVoiceRefsDirEnv:
 
 
 class TestCloneEqVoiceNote:
-    def test_eq_filter_documents_shelves(self):
-        assert "lowshelf" in CLONE_EQ_FILTER
-        assert "g=2" in CLONE_EQ_FILTER
-        assert "highshelf" not in CLONE_EQ_FILTER  # treble cut removed
-        # Seed-VC peaks at 0 dBFS; keep the +2 dB shelf from clipping Opus.
-        assert "volume=0.95" in CLONE_EQ_FILTER
-        assert "alimiter=limit=0.891:level=false" in CLONE_EQ_FILTER
+    def test_eq_filter_documents_body_chain(self):
+        assert "highpass=f=70" in CLONE_EQ_FILTER
+        assert "lowshelf=f=130" in CLONE_EQ_FILTER
+        assert "g=3.5" in CLONE_EQ_FILTER
+        # Tame the boxy FreeVC midrange and add gentle presence.
+        assert "equalizer=f=400" in CLONE_EQ_FILTER
+        assert "equalizer=f=2800" in CLONE_EQ_FILTER
+        assert "equalizer=f=5000" in CLONE_EQ_FILTER
+        assert "alimiter=limit=0.89" in CLONE_EQ_FILTER
 
     def test_apply_eq_and_convert_invokes_ffmpeg(self, tmp_path):
         src = tmp_path / "clone.mp3"
@@ -178,9 +180,55 @@ class TestCloneEqVoiceNote:
         assert dest.is_file()
         cmd = run.call_args.args[0]
         assert cmd[0] == "ffmpeg"
-        assert CLONE_EQ_FILTER in cmd
+        assert any(CLONE_EQ_FILTER in part for part in cmd if isinstance(part, str))
+        assert "loudnorm=I=-16:TP=-1.5:LRA=11" in " ".join(cmd)
         assert "libopus" in cmd
         assert str(dest) in cmd
+
+    def test_apply_eq_includes_room_tone(self, tmp_path, monkeypatch):
+        src = tmp_path / "clone.mp3"
+        dest = tmp_path / "clone.ogg"
+        src.write_bytes(b"mp3")
+        monkeypatch.setenv("VOICE_ROOM_TONE_ENABLED", "true")
+        monkeypatch.setenv("VOICE_ROOM_TONE_DB", "-65")
+        monkeypatch.setenv("VOICE_ROOM_TONE_COLOR", "brown")
+
+        with patch("bot.voice_clone.shutil.which", return_value="/usr/bin/ffmpeg"), patch(
+            "bot.voice_clone.subprocess.run"
+        ) as run:
+            def _touch(*args, **kwargs):
+                dest.write_bytes(b"OggS")
+                return MagicMock(returncode=0, stderr="")
+
+            run.side_effect = _touch
+            apply_eq_and_convert_to_voice_note(src, dest)
+
+        cmd = run.call_args.args[0]
+        joined = " ".join(cmd)
+        assert "anoisesrc=color=brown" in joined
+        assert "amix=inputs=2" in joined
+        assert "loudnorm=I=-16:TP=-1.5:LRA=11" in joined
+        assert "-filter_complex" in cmd
+
+    def test_apply_eq_without_room_tone(self, tmp_path, monkeypatch):
+        src = tmp_path / "clone.mp3"
+        dest = tmp_path / "clone.ogg"
+        src.write_bytes(b"mp3")
+        monkeypatch.setenv("VOICE_ROOM_TONE_ENABLED", "false")
+
+        with patch("bot.voice_clone.shutil.which", return_value="/usr/bin/ffmpeg"), patch(
+            "bot.voice_clone.subprocess.run"
+        ) as run:
+            def _touch(*args, **kwargs):
+                dest.write_bytes(b"OggS")
+                return MagicMock(returncode=0, stderr="")
+
+            run.side_effect = _touch
+            apply_eq_and_convert_to_voice_note(src, dest)
+
+        cmd = run.call_args.args[0]
+        assert "-af" in cmd
+        assert "anoisesrc" not in " ".join(cmd)
 
     def test_apply_eq_raises_on_ffmpeg_failure(self, tmp_path):
         src = tmp_path / "clone.mp3"

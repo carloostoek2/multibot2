@@ -27,6 +27,11 @@ class TestReplicateConfigOptional:
             "BOT_TOKEN": "test-token",
             "REPLICATE_API_TOKEN": "r8_from_env",
             "VOICE_CLONE_TIMEOUT": "200",
+            # Keep the test independent from a local .env that may set the
+            # self-hosted limits (the cloud API caps are lower).
+            "TELEGRAM_MAX_UPLOAD_SIZE_MB": "50",
+            "DOWNLOAD_MAX_SIZE_MB": "500",
+            "DOWNLOAD_MAX_SIZE_GENERIC_MB": "500",
         }
         # Clear TELEGRAM_LOCAL_MODE etc. that may leak from other tests
         with patch.dict(os.environ, env, clear=False):
@@ -50,6 +55,9 @@ class TestReplicateConfigOptional:
             {
                 "BOT_TOKEN": "test-token",
                 "TELEGRAM_LOCAL_MODE": "false",
+                "TELEGRAM_MAX_UPLOAD_SIZE_MB": "50",
+                "DOWNLOAD_MAX_SIZE_MB": "500",
+                "DOWNLOAD_MAX_SIZE_GENERIC_MB": "500",
             },
             clear=False,
         ):

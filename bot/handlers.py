@@ -86,8 +86,9 @@ from bot.voice_clone import (
     get_user_ref_path,
     clone_voice_pipeline,
     resolve_backend_ondemand as resolve_voice_clone_backend_ondemand,
-    SEEDVC_STARTING_MESSAGE as VOICE_CLONE_SEEDVC_STARTING_MESSAGE,
-    BACKEND_SEEDVC as VOICE_CLONE_BACKEND_SEEDVC,
+    FREEVC_STARTING_MESSAGE as VOICE_CLONE_STARTING_MESSAGE,
+    BACKEND_FREEVC as VOICE_CLONE_BACKEND_FREEVC,
+    BACKEND_REPLICATE as VOICE_CLONE_BACKEND_REPLICATE,
     apply_eq_and_convert_to_voice_note,
 )
 from bot.screenshot_processor import ScreenshotProcessor
@@ -3306,19 +3307,19 @@ async def _run_voice_clone_pipeline(
     context.user_data["voice_pipeline_correlation_id"] = correlation_id
     message = update.callback_query.message if update.callback_query else update.message
 
-    # Resolve backend once. May request an on-demand Seed-VC start and poll up to
-    # SEEDVC_START_WAIT s; all blocking I/O runs in the executor.
-    async def _notify_seedvc_starting() -> None:
-        await status_message.edit_text(VOICE_CLONE_SEEDVC_STARTING_MESSAGE, reply_markup=reply_markup)
+    # Resolve backend once. May request an on-demand FreeVC start and poll up to
+    # FREEVC_START_WAIT s; all blocking I/O runs in the executor.
+    async def _notify_freevc_starting() -> None:
+        await status_message.edit_text(VOICE_CLONE_STARTING_MESSAGE, reply_markup=reply_markup)
 
     clone_backend = await resolve_voice_clone_backend_ondemand(
-        on_starting=_notify_seedvc_starting,
+        on_starting=_notify_freevc_starting,
         has_replicate_token=bool(config.REPLICATE_API_TOKEN),
     )
-    use_seedvc = clone_backend == VOICE_CLONE_BACKEND_SEEDVC
+    use_freevc = clone_backend == VOICE_CLONE_BACKEND_FREEVC
     logger.info(f"[{correlation_id}] Voice clone backend: {clone_backend}")
 
-    if not use_seedvc and not config.REPLICATE_API_TOKEN:
+    if clone_backend == VOICE_CLONE_BACKEND_REPLICATE and not config.REPLICATE_API_TOKEN:
         await status_message.edit_text(
             "La clonación de voz no está configurada (falta REPLICATE_API_TOKEN). "
             "Avisa al admin del bot."
@@ -3357,8 +3358,8 @@ async def _run_voice_clone_pipeline(
                 await status_message.edit_text(
                     "🗣️ Clonando voz (conserva ritmo)...\n\n"
                     + (
-                        "⏳ En T4 puede tardar 1–3 minutos. No canceles."
-                        if use_seedvc
+                        "⏳ En T4 puede tardar menos de un minuto. No canceles."
+                        if use_freevc
                         else "⏳ Esto puede tardar 3–5 minutos. No canceles."
                     ),
                     reply_markup=reply_markup,

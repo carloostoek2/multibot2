@@ -93,15 +93,24 @@ BOT_TOKEN=tu_token_aqui
 
 ### 4. Clonación de voz (opcional)
 
-«Clonar voz» puede usar un servidor Seed-VC propio por HTTP o FreeVC en Replicate:
+«Clonar voz» usa FreeVC 24 kHz self-hosted (Colab) y cae a Replicate si el
+servidor no está disponible:
 
-- `VOICE_CLONE_BACKEND`: `auto` (por defecto; Seed-VC si `/health` responde con el modelo cargado y, si no, Replicate), `seedvc` (sin respaldo) o `replicate`.
+- `VOICE_CLONE_BACKEND`: `auto` (por defecto; FreeVC self-hosted si `/health`
+  responde con el modelo cargado y, si no, Replicate), `freevc` (sin respaldo)
+  o `replicate`.
 - `REPLICATE_API_TOKEN`: solo hace falta si se usa Replicate.
-- `SEEDVC_URL_FILE` y `SEEDVC_API_KEY_FILE`: archivos con la URL base y la clave de Seed-VC (por defecto `/home/ubuntu/seedvc-colab/url.txt` y `/home/ubuntu/seedvc-colab/api_key`). Se leen en cada clonación; URL vacía = Seed-VC apagado.
-- Arranque bajo demanda: `SEEDVC_START_REQUEST_FILE` y `SEEDVC_STATE_FILE` (por defecto `start_request` y `state` en `/home/ubuntu/seedvc-colab/`), `SEEDVC_START_WAIT` (150 s), `SEEDVC_POLL_INTERVAL` (5 s) y `SEEDVC_DOWN_GRACE` (15 s).
+- `FREEVC_URL_FILE` y `FREEVC_API_KEY_FILE`: URL base y clave del servidor
+  FreeVC (por defecto `/home/ubuntu/freevc-colab/url.txt` y `api_key`). Se leen
+  en cada clonación; URL vacía = FreeVC apagado.
+- Arranque: `scripts/arrancar_freevc.sh` levanta la sesión T4, arranca el
+  servidor y publica la URL local; `scripts/parar_freevc.sh` la detiene.
+- `VOICE_REF_SECONDS` (10 s), `VOICE_ROOM_TONE_ENABLED`,
+  `VOICE_ROOM_TONE_DB` (−65) y `VOICE_ROOM_TONE_COLOR` (brown) controlan el
+  post-proceso: EQ de cuerpo, ruido de sala y normalización a −16 LUFS.
 - `VOICE_CLONE_TIMEOUT`: plazo de la clonación; el bot nunca usa menos de 300 s.
 
-Detalle en `CHANGELOG.md` (2026-09-23 y 2026-10-26).
+Detalle en `CHANGELOG.md` (2026-12-02).
 
 ## Ejecución
 

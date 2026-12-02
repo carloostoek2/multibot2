@@ -16,7 +16,6 @@ beautifulsoup4>=4.12.0
 # Optional for Instagram image posts (yt-dlp has limitations with image-only posts)
 gallery-dl>=1.31.0
 
-# Voice cloning (Replicate: FreeVC 24kHz)
+# Voice cloning (self-hosted FreeVC 24kHz HTTP backend + Replicate fallback)
 replicate>=0.34.0
-# Seed-VC HTTP backend (sync client; also a replicate dependency)
 httpx>=0.24.0

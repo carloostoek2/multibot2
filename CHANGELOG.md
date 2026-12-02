@@ -7,6 +7,20 @@ La idea no es listar cada modificación del código, sino dejar constancia de la
 ---
 
 
+FreeVC self-hosted con EQ de cuerpo y ruido de sala — 2026-12-02
+
+Seed-VC no daba el resultado buscado: su rama timbre-only sonaba limpia pero artificial, la rama de estilo re-generaba palabras en español y el modelo está archivado. Las pruebas A/B en T4 mostraron que FreeVC 24k conserva el contenido (WER 0,0 % en una conversión entre hablantes) y, una vez caliente, convierte una nota de 60 s en ~3 s. Con EQ de cuerpo y una cama de ruido marrón el resultado deja de sonar a parlante pequeño y gana cuerpo sin volver al robot.
+
+- **Backend:** cliente HTTP `/health` y `/convert` para FreeVC 24k self-hosted en Colab, con Replicate como respaldo. `VOICE_CLONE_BACKEND=auto|freevc|replicate`.
+- **Post-proceso:** EQ de cuerpo (highpass 70 Hz, +3,5 dB en 130 Hz, −1,5 dB en 400 Hz y 2,8 kHz, +1,5 dB en 5 kHz, compresión 3:1 y limitador), ruido marrón a −65 dBFS y `loudnorm` a −16 LUFS antes de Opus.
+- **Referencia:** recorte de solo silencios de los extremos, sin quitar pausas internas, y 10 s por defecto (`VOICE_REF_SECONDS`).
+- **Limpieza:** se elimina Seed-VC del bot, la configuración y los tests. Qwen3-TTS quedó descartado para este flujo: lee bien el texto, pero acelera, ignora puntuación y se degrada en pasajes largos.
+- **Operación:** `scripts/arrancar_freevc.sh` y `scripts/parar_freevc.sh`; el servidor vive en `scripts/freevc_server.py`.
+
+
+---
+
+
 Clonar voz en T4: cuenta dedicada, timeouts y daemon consciente de conversiones — 2026-12-01
 
 La cuenta de Colab del clonador se agotó (0 unidades, solo T4) y el motor pasó a una cuenta dedicada, sin compartirla con comfy. En T4 el arranque en frío tarda ~2 min (hasta 4+ si Colab reintenta la asignación) y una conversión de 15 s a 50 pasos mide ~21 s; una nota larga puede superar los 180 s. Los dos primeros clones fallaron: el daemon mató la sesión a mitad de conversión (`inactivo 182 s ≥ 180 s` → `RemoteProtocolError`) y, en el reintento, el bot se rindió a los 150 s mientras Colab reintentaba la T4 (`Assignment request failed; retrying`), cayendo a Replicate, que está sin crédito (402).
