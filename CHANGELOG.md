@@ -14,7 +14,7 @@ ComfyUI usaba el mismo camino que FreeVC: `comfyui-tunnel.service` hace `ssh roo
 - **Host:** Tailscale 1.106.4 instalado y unido como `multibot2-ec2` (100.95.6.22); MagicDNS activo.
 - **Colab:** `tailscaled` en modo *userspace* (Colab no tiene `/dev/net/tun`) y `tailscale serve --bg --http=80 http://127.0.0.1:8000`. El nodo se llama `freevc-colab` y se llega por `http://freevc-colab.taile9d559.ts.net`. `serve` enruta por el Host de MagicDNS: la IP directa responde 404.
 - **Auth:** la key va en `~/freevc-colab/ts_authkey` (modo 600, fuera de git). Si no existe, el launcher cae al quick tunnel de Cloudflare; si existe, Tailscale es el camino normal y Cloudflare no se levanta.
-- **Estabilidad:** con una key ephemeral el nodo desaparece al cerrar la sesión y el nombre `freevc-colab` se reutiliza; si hubiera colisión, el launcher lee el DNS real de `tailscale status` y publica esa URL.
+- **Estabilidad:** con una key ephemeral el nodo desaparece al cerrar la sesión y el nombre `freevc-colab` se reutiliza. La key actual **no** es ephemeral: el nodo anterior queda `idle` y el siguiente recibe `freevc-colab-1` (observado en la prueba). El launcher lee el DNS real de `tailscale status` y publica esa URL, así que el bot no depende del sufijo. Para limpiar los nodos `idle`, bórralos en el admin o cambia a una key ephemeral.
 - **Verificado:** `/health` desde el host y una conversión real de 3 s por Tailscale (~32 s con el calentamiento de CUDA).
 - **Privado:** a diferencia del quick tunnel, el puerto no queda expuesto a Internet; solo los nodos del tailnet llegan, y `/convert` sigue exigiendo `X-API-Key`.
 
