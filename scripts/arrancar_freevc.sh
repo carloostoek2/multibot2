@@ -28,6 +28,12 @@ LOCAL_PORT=8766
 SCRIPT_PATH="$(readlink -f "$0")"
 REPO_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 SES="freevc"
+# T4 es la GPU del plan gratuito; L4/G4/A100 consumen unidades de cómputo.
+# Por defecto se pide T4. FREEVC_GPU permite pedir otra primero y
+# FREEVC_GPU_FALLBACK (T4) se intenta UNA vez si la primera falla:
+#   FREEVC_GPU=L4 ./scripts/arrancar_freevc.sh   # L4 una vez, luego T4
+GPU_PRIMARY="${FREEVC_GPU:-T4}"
+GPU_FALLBACK="${FREEVC_GPU_FALLBACK:-T4}"
 
 export XDG_DATA_HOME="$KEYRING_DIR"
 mkdir -p "$BASE_DIR" "$(dirname "$SETTINGS_COLAB")"
@@ -46,6 +52,8 @@ usage() {
   cat <<EOF
 Uso:
   $(basename "$0")             Arranca (o reinicia) FreeVC en una sesión T4.
+                                 FREEVC_GPU=L4 → pide L4 una vez y si falla
+                                 reintenta en T4 (FREEVC_GPU_FALLBACK).
   $(basename "$0") login       Cambia la cuenta de Google del clonador de voz.
   $(basename "$0") whoami      Muestra la cuenta activa del clonador de voz.
   $(basename "$0") status      Muestra cuenta, sesión, túnel y salud del servidor.
@@ -214,9 +222,27 @@ if C sessions 2>/dev/null | grep -qF "[$SES]"; then
   echo ">> Reiniciando la sesión FreeVC existente"
   C stop -s "$SES" 2>/dev/null || true
 fi
-echo ">> Creando sesión '$SES' (T4)"
-timeout 300 env HOME="$HOME_COLAB" "$COLAB_BIN" --config "$COLAB_CFG" new -s "$SES" --gpu T4 \
-  || { echo "❌ Colab no creó la sesión T4 en 5 min"; exit 1; }
+crear_sesion() {
+  local gpu="$1"
+  echo ">> Creando sesión '$SES' ($gpu)"
+  timeout 300 env HOME="$HOME_COLAB" "$COLAB_BIN" --config "$COLAB_CFG" \
+    new -s "$SES" --gpu "$gpu"
+}
+
+if ! crear_sesion "$GPU_PRIMARY"; then
+  # Colab puede rechazar la asignación por capacidad o cuota. Un solo
+  # reintento: limpiar la sesión a medias y pedir el fallback (T4 por
+  # defecto). No se insiste más para no dejar el bot esperando en vano.
+  echo ">> $GPU_PRIMARY no disponible; reintentando una vez en $GPU_FALLBACK"
+  C stop -s "$SES" >/dev/null 2>&1 || true
+  sleep 5
+  if ! crear_sesion "$GPU_FALLBACK"; then
+    echo "❌ Colab no creó la sesión ($GPU_PRIMARY y $GPU_FALLBACK) en 5 min cada intento."
+    echo "   Suele ser capacidad temporal o una sesión vieja: prueba 'colab stop'"
+    echo "   y vuelve a intentar en unos minutos."
+    exit 1
+  fi
+fi
 
 echo ">> Subiendo servidor y lanzador"
 C upload -s "$SES" "$REPO_DIR/scripts/freevc_server.py" /content/freevc_server.py
