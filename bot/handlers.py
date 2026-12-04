@@ -86,7 +86,8 @@ from bot.voice_clone import (
     get_user_ref_path,
     clone_voice_pipeline,
     resolve_backend_ondemand as resolve_voice_clone_backend_ondemand,
-    FREEVC_STARTING_MESSAGE as VOICE_CLONE_STARTING_MESSAGE,
+    FreevcStartProgress,
+    format_freevc_start_progress,
     BACKEND_FREEVC as VOICE_CLONE_BACKEND_FREEVC,
     BACKEND_REPLICATE as VOICE_CLONE_BACKEND_REPLICATE,
     apply_eq_and_convert_to_voice_note,
@@ -3308,9 +3309,18 @@ async def _run_voice_clone_pipeline(
     message = update.callback_query.message if update.callback_query else update.message
 
     # Resolve backend once. May request an on-demand FreeVC start and poll up to
-    # FREEVC_START_WAIT s; all blocking I/O runs in the executor.
-    async def _notify_freevc_starting() -> None:
-        await status_message.edit_text(VOICE_CLONE_STARTING_MESSAGE, reply_markup=reply_markup)
+    # FREEVC_START_WAIT s; all blocking I/O runs in the executor. The same status
+    # message is refreshed with elapsed time and daemon state while it boots.
+    async def _notify_freevc_starting(progress: FreevcStartProgress) -> None:
+        try:
+            await status_message.edit_text(
+                format_freevc_start_progress(progress),
+                reply_markup=reply_markup,
+            )
+        except Exception as e:
+            logger.warning(
+                f"[{correlation_id}] Could not update FreeVC start progress: {e}"
+            )
 
     clone_backend = await resolve_voice_clone_backend_ondemand(
         on_starting=_notify_freevc_starting,

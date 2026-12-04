@@ -237,8 +237,8 @@ def env(tmp_path, monkeypatch):
 def _run(ft, **kw):
     notes = []
 
-    async def on_starting():
-        notes.append(vc.FREEVC_STARTING_MESSAGE)
+    async def on_starting(progress):
+        notes.append(progress)
 
     kw.setdefault("has_replicate_token", True)
     result = asyncio.run(
@@ -260,9 +260,47 @@ def test_start_ok_after_polling(env, monkeypatch):
     monkeypatch.setattr(vc, "freevc_health", lambda: ft.now >= 60)
     result, notes = _run(ft)
     assert result == vc.BACKEND_FREEVC
-    assert notes == [vc.FREEVC_STARTING_MESSAGE]
+    # One notice right away, then every FREEVC_PROGRESS_INTERVAL seconds.
+    assert [n.elapsed for n in notes] == [0, 15, 30, 45]
+    assert {n.state for n in notes} == {vc.FREEVC_STATE_STARTING}
+    assert all(n.max_wait == vc.DEFAULT_FREEVC_START_WAIT for n in notes)
     assert (env / "start_request").exists()
     assert ft.now == 60 and set(ft.sleeps) == {5.0}
+
+
+def test_progress_notifies_immediately_on_state_change(env, monkeypatch):
+    (env / "state").write_text("down")
+    ft = FakeTime()
+
+    def health():
+        # Flip the daemon to "starting" 5 s in, well before the 15 s interval.
+        if ft.now >= 5:
+            (env / "state").write_text("starting")
+        return ft.now >= 60
+
+    monkeypatch.setattr(vc, "freevc_health", health)
+    result, notes = _run(ft)
+    assert result == vc.BACKEND_FREEVC
+    assert [n.state for n in notes[:2]] == [vc.FREEVC_STATE_DOWN, vc.FREEVC_STATE_STARTING]
+    assert notes[1].elapsed == 5
+
+
+def test_format_progress_message_shows_elapsed_and_state():
+    text = vc.format_freevc_start_progress(
+        vc.FreevcStartProgress(state=vc.FREEVC_STATE_STARTING, elapsed=45, max_wait=180)
+    )
+    assert text.startswith(vc.FREEVC_STARTING_MESSAGE)
+    assert "45s / 180s" in text
+    assert "cargando el modelo" in text
+    assert "▰" in text and "▱" in text
+
+
+def test_format_progress_bar_reaches_full_at_timeout():
+    text = vc.format_freevc_start_progress(
+        vc.FreevcStartProgress(state="", elapsed=180, max_wait=180)
+    )
+    assert "▱" not in text  # all segments filled
+    assert "esperando respuesta" in text
 
 
 def test_timeout_falls_back_to_replicate(env, monkeypatch):

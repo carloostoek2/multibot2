@@ -19,6 +19,7 @@ import os
 import time
 import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
 from urllib.request import urlretrieve
@@ -72,7 +73,51 @@ FREEVC_STATE_UP = "up"
 FREEVC_STATE_DOWN = "down"
 FREEVC_STATE_STOPPING = "stopping"
 FREEVC_STATE_COOLDOWN = "cooldown"
-FREEVC_STARTING_MESSAGE = "🔌 Arrancando el motor de voz (~1 min)…"
+FREEVC_STARTING_MESSAGE = "🔌 Arrancando el motor de voz…"
+# How often the on-demand start wait refreshes its Telegram status message.
+FREEVC_PROGRESS_INTERVAL = 15.0
+# Human-readable hint for each daemon state (unknown states fall back to a
+# generic "arrancando" line).
+_FREEVC_STATE_HINTS = {
+    FREEVC_STATE_STARTING: "arrancando la sesión y cargando el modelo en la GPU",
+    FREEVC_STATE_DOWN: "solicitud de arranque enviada, esperando al motor",
+    FREEVC_STATE_UP: "motor levantado, verificando que el modelo esté listo",
+    FREEVC_STATE_STOPPING: "deteniendo la sesión anterior",
+    FREEVC_STATE_COOLDOWN: "el motor está en enfriamiento",
+    "": "esperando respuesta del motor",
+}
+
+
+@dataclass(frozen=True)
+class FreevcStartProgress:
+    """Snapshot of the on-demand FreeVC start wait, for user-facing progress."""
+
+    state: str
+    elapsed: float
+    max_wait: float
+
+
+def _progress_bar(elapsed: float, max_wait: float, width: int = 10) -> str:
+    if max_wait <= 0:
+        return "▱" * width
+    filled = min(width, max(0, int(width * elapsed / max_wait)))
+    return "▰" * filled + "▱" * (width - filled)
+
+
+def format_freevc_start_progress(progress: FreevcStartProgress) -> str:
+    """Render the on-demand FreeVC start wait as an updating status message."""
+    hint = _FREEVC_STATE_HINTS.get(progress.state, "arrancando el motor")
+    elapsed_s = int(progress.elapsed)
+    max_s = int(progress.max_wait)
+    bar = _progress_bar(progress.elapsed, progress.max_wait)
+    return (
+        f"{FREEVC_STARTING_MESSAGE}\n\n"
+        f"{bar} {elapsed_s}s / {max_s}s\n"
+        f"• Estado: {hint}\n"
+        "Puede tardar 1–2 min. No canceles."
+    )
+
+
 BACKEND_FREEVC = "freevc"
 BACKEND_REPLICATE = "replicate"
 BACKEND_AUTO = "auto"
@@ -421,7 +466,7 @@ def read_freevc_state() -> str:
 
 async def resolve_backend_ondemand(
     *,
-    on_starting: Optional[Callable[[], Awaitable[None]]] = None,
+    on_starting: Optional[Callable[[FreevcStartProgress], Awaitable[None]]] = None,
     has_replicate_token: Optional[bool] = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     clock: Callable[[], float] = time.monotonic,
@@ -433,6 +478,10 @@ async def resolve_backend_ondemand(
           for model_loaded, then replicate (the start keeps going in background).
     freevc: same start + wait, but never falls back; returns 'freevc' anyway so
           the pipeline surfaces a clear error if it still is not up.
+
+    ``on_starting`` receives a :class:`FreevcStartProgress` immediately and then
+    every ``FREEVC_PROGRESS_INTERVAL`` seconds (or on daemon state changes) so
+    the caller can keep its status message updated while FreeVC boots.
     """
     configured = get_configured_backend()
     if configured == BACKEND_REPLICATE:
@@ -454,8 +503,26 @@ async def resolve_backend_ondemand(
     max_wait = _float_env("FREEVC_START_WAIT", DEFAULT_FREEVC_START_WAIT)
     interval = max(0.1, _float_env("FREEVC_POLL_INTERVAL", DEFAULT_FREEVC_POLL_INTERVAL))
     down_grace = _float_env("FREEVC_DOWN_GRACE", DEFAULT_FREEVC_DOWN_GRACE)
+    progress_interval = max(1.0, _float_env("FREEVC_PROGRESS_INTERVAL", FREEVC_PROGRESS_INTERVAL))
     start = clock()
     notified = False
+    last_state: Optional[str] = None
+    last_notice_at = float("-inf")
+
+    async def notify(state: str, elapsed: float) -> None:
+        nonlocal notified, last_state, last_notice_at
+        notified = True
+        last_state = state
+        last_notice_at = elapsed
+        if on_starting is None:
+            return
+        try:
+            await on_starting(
+                FreevcStartProgress(state=state, elapsed=elapsed, max_wait=max_wait)
+            )
+        except Exception as exc:  # UI update must never break the clone
+            logger.warning("FreeVC starting notice failed: %s", exc)
+
     while True:
         state = await loop.run_in_executor(None, read_freevc_state)
         elapsed = clock() - start
@@ -468,14 +535,12 @@ async def resolve_backend_ondemand(
         if state == FREEVC_STATE_COOLDOWN and configured == BACKEND_FREEVC:
             logger.warning("FreeVC in cooldown and backend=freevc; will error out")
             return BACKEND_FREEVC
-        if not notified and on_starting is not None and state in (
-            FREEVC_STATE_STARTING, FREEVC_STATE_DOWN, FREEVC_STATE_UP, ""
+        if (
+            not notified
+            or state != last_state
+            or elapsed - last_notice_at >= progress_interval
         ):
-            notified = True
-            try:
-                await on_starting()
-            except Exception as exc:  # UI update must never break the clone
-                logger.warning("FreeVC starting notice failed: %s", exc)
+            await notify(state, elapsed)
         if elapsed >= max_wait:
             logger.info("FreeVC not ready after %.0fs (state=%s); fallback=%s", elapsed, state, fallback)
             return fallback
@@ -834,6 +899,9 @@ __all__ = [
     "BACKEND_REPLICATE",
     "BACKEND_AUTO",
     "FREEVC_STARTING_MESSAGE",
+    "FREEVC_PROGRESS_INTERVAL",
+    "FreevcStartProgress",
+    "format_freevc_start_progress",
     "VOICE_REFS_ROOT",
     "get_voice_refs_root",
     "get_user_ref_dir",
