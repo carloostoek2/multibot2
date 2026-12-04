@@ -244,13 +244,14 @@ if ! crear_sesion "$GPU_PRIMARY"; then
   fi
 fi
 
-echo ">> Subiendo servidor y lanzador"
+echo ">> Subiendo servidor"
 C upload -s "$SES" "$REPO_DIR/scripts/freevc_server.py" /content/freevc_server.py
-C upload -s "$SES" "$REPO_DIR/scripts/freevc_colab_start.py" /content/freevc_colab_start.py
 
 echo ">> Instalando y arrancando FreeVC (puede tardar varios minutos)"
+# ``exec -f`` lee el archivo en ESTA máquina y manda su código al kernel
+# remoto; pasarle la ruta /content/... fallaba con FileNotFoundError local.
 timeout 1500 env HOME="$HOME_COLAB" "$COLAB_BIN" --config "$COLAB_CFG" exec -s "$SES" \
-  -f /content/freevc_colab_start.py --timeout 1200 \
+  -f "$REPO_DIR/scripts/freevc_colab_start.py" --timeout 1200 \
   --env "FREEVC_API_KEY=$KEY" > "$BASE_DIR/ultimo_arranque.log" 2>&1 \
   || { echo "❌ Falló el arranque; ver $BASE_DIR/ultimo_arranque.log"; tail -n 40 "$BASE_DIR/ultimo_arranque.log"; exit 1; }
 
@@ -276,6 +277,7 @@ export XDG_DATA_HOME="$KEYRING_DIR"
 export HOME="$HOME_COLAB"
 while true; do
   if ! "$COLAB_BIN" --config "$COLAB_CFG" sessions 2>/dev/null | grep -qF "[$SES]"; then
+    echo down > "$BASE_DIR/state"
     echo "\$(date -Is) sesión $SES ya no existe; termina el forward"; exit 0
   fi
   rm -f "$BASE_DIR/ssh_freevc.sock"

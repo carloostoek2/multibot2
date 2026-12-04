@@ -1,0 +1,18 @@
+[Unit]
+Description=FreeVC on-demand Colab starter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/repos/multibot2
+Environment=FREEVC_BASE_DIR=%h/freevc-colab
+ExecStart=%h/repos/multibot2/scripts/freevc_ondemand.sh
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=freevc-ondemand
+
+[Install]
+WantedBy=default.target

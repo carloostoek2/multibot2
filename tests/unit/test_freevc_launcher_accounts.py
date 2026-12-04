@@ -28,6 +28,21 @@ VALID_TOKEN = json.dumps(
 )
 
 
+def test_exec_sends_the_local_launcher_file():
+    """``colab exec -f`` reads the file locally; a /content path never exists."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert '-f "$REPO_DIR/scripts/freevc_colab_start.py"' in text
+    assert "-f /content/freevc_colab_start.py" not in text
+
+
+def test_gpu_defaults_to_free_t4_with_one_fallback():
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert 'GPU_PRIMARY="${FREEVC_GPU:-T4}"' in text
+    assert 'GPU_FALLBACK="${FREEVC_GPU_FALLBACK:-T4}"' in text
+    assert 'crear_sesion "$GPU_PRIMARY"' in text
+    assert 'crear_sesion "$GPU_FALLBACK"' in text
+
+
 def _write_executable(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)

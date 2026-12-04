@@ -13,6 +13,28 @@ systemctl --user daemon-reload
 systemctl --user enable --now multibot2-bot.service
 ```
 
+## FreeVC on-demand starter
+
+`freevc-ondemand.service` watches `~/freevc-colab/start_request` (the file the
+bot touches when it needs the voice motor) and runs
+`scripts/arrancar_freevc.sh` in the background. Install it as a user unit:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/systemd/freevc-ondemand.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now freevc-ondemand.service
+```
+
+It needs the user session to keep running while logged out:
+
+```bash
+loginctl enable-linger ubuntu   # once, may need sudo
+```
+
+Logs go to `~/freevc-colab/ondemand.log` and the journal
+(`journalctl --user -u freevc-ondemand`).
+
 ## Disk / temp dirs
 
 `/tmp` on this host is a small tmpfs. The unit therefore sets both:
