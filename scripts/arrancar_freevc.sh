@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Start the self-hosted FreeVC 24k server on a Colab T4 and expose it through
-# a Cloudflare quick tunnel (the free Colab plan rejects the SSH endpoint).
+# Tailscale (primary, private + MagicDNS) or a Cloudflare quick tunnel
+# (fallback when there is no Tailscale auth key). The free Colab plan rejects
+# the SSH endpoint, so the old local forward is no longer used.
 #
 #   scripts/arrancar_freevc.sh              # arranca o reinicia el servidor
 #   scripts/arrancar_freevc.sh login        # cambia la cuenta de Google del clonador
@@ -247,6 +249,10 @@ fi
 
 echo ">> Subiendo servidor"
 C upload -s "$SES" "$REPO_DIR/scripts/freevc_server.py" /content/freevc_server.py
+if [ -s "$BASE_DIR/ts_authkey" ]; then
+  echo ">> Subiendo auth key de Tailscale"
+  C upload -s "$SES" "$BASE_DIR/ts_authkey" /content/ts_authkey
+fi
 
 echo ">> Instalando y arrancando FreeVC (puede tardar varios minutos)"
 # ``exec -f`` lee el archivo en ESTA máquina y manda su código al kernel
@@ -256,27 +262,29 @@ timeout 1500 env HOME="$HOME_COLAB" "$COLAB_BIN" --config "$COLAB_CFG" exec -s "
   --env "FREEVC_API_KEY=$KEY" > "$BASE_DIR/ultimo_arranque.log" 2>&1 \
   || { echo "❌ Falló el arranque; ver $BASE_DIR/ultimo_arranque.log"; tail -n 40 "$BASE_DIR/ultimo_arranque.log"; exit 1; }
 
-# El túnel lo publica freevc_colab_start.py dentro de Colab (quick tunnel de
-# Cloudflare); el plan gratuito rechaza el endpoint SSH con HTTP 403.
-TUNNEL_URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$BASE_DIR/ultimo_arranque.log" | tail -n 1 || true)"
-if [ -z "$TUNNEL_URL" ]; then
-  echo "❌ El servidor arrancó pero no publicó el túnel de Cloudflare."
+# La URL la publica freevc_colab_start.py dentro de Colab: Tailscale (SERVE_URL)
+# o, si no hay auth key, el quick tunnel de Cloudflare (TUNNEL_URL).
+SERVE_URL="$(grep -oE 'SERVE_URL=https?://[^[:space:]]+' "$BASE_DIR/ultimo_arranque.log" | tail -n 1 | cut -d= -f2- || true)"
+TUNNEL_URL="$(grep -oE 'TUNNEL_URL=https?://[^[:space:]]+' "$BASE_DIR/ultimo_arranque.log" | tail -n 1 | cut -d= -f2- || true)"
+PUBLIC_URL="${SERVE_URL:-$TUNNEL_URL}"
+if [ -z "$PUBLIC_URL" ]; then
+  echo "❌ El servidor arrancó pero no publicó Tailscale ni Cloudflare."
   tail -n 40 "$BASE_DIR/ultimo_arranque.log"
   exit 1
 fi
 
-# El quick tunnel puede tardar ~90 s en resolver y enrutar; 3 min de margen.
-echo -n ">> Verificando $TUNNEL_URL/health"
+# MagicDNS suele resolver de inmediato; el quick tunnel puede tardar ~90 s.
+echo -n ">> Verificando $PUBLIC_URL/health"
 for _ in $(seq 1 90); do
-  if curl -fsS --max-time 10 "$TUNNEL_URL/health" 2>/dev/null | grep -q '"model_loaded": *true'; then
+  if curl -fsS --max-time 10 "$PUBLIC_URL/health" 2>/dev/null | grep -q '"model_loaded": *true'; then
     echo " ✅"
-    echo "$TUNNEL_URL" > "$URL_FILE"
+    echo "$PUBLIC_URL" > "$URL_FILE"
     echo up > "$STATE_FILE"
-    echo "URL: $TUNNEL_URL | Clave: $KEY_FILE"
+    echo "URL: $PUBLIC_URL | Clave: $KEY_FILE"
     exit 0
   fi
   echo -n "."
   sleep 2
 done
-echo; echo "⚠️ El túnel no responde. Revisa $BASE_DIR/ultimo_arranque.log"
+echo; echo "⚠️ La URL no responde. Revisa $BASE_DIR/ultimo_arranque.log"
 exit 1

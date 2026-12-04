@@ -7,6 +7,20 @@ La idea no es listar cada modificación del código, sino dejar constancia de la
 ---
 
 
+Tailscale privado en lugar del túnel público — 2026-12-04
+
+ComfyUI usaba el mismo camino que FreeVC: `comfyui-tunnel.service` hace `ssh root@colab-comfy` y ese host usa `colab ssh --proxy-mode`. No era un problema exclusivo del clonador: el endpoint SSH de Colab devuelve **HTTP 403** para estas cuentas, y el túnel de ComfyUI está deshabilitado justamente por eso. La solución es un transporte que no dependa del SSH de Colab.
+
+- **Host:** Tailscale 1.106.4 instalado y unido como `multibot2-ec2` (100.95.6.22); MagicDNS activo.
+- **Colab:** `tailscaled` en modo *userspace* (Colab no tiene `/dev/net/tun`) y `tailscale serve --bg --http=80 http://127.0.0.1:8000`. El nodo se llama `freevc-colab` y se llega por `http://freevc-colab.taile9d559.ts.net`. `serve` enruta por el Host de MagicDNS: la IP directa responde 404.
+- **Auth:** la key va en `~/freevc-colab/ts_authkey` (modo 600, fuera de git). Si no existe, el launcher cae al quick tunnel de Cloudflare; si existe, Tailscale es el camino normal y Cloudflare no se levanta.
+- **Estabilidad:** con una key ephemeral el nodo desaparece al cerrar la sesión y el nombre `freevc-colab` se reutiliza; si hubiera colisión, el launcher lee el DNS real de `tailscale status` y publica esa URL.
+- **Verificado:** `/health` desde el host y una conversión real de 3 s por Tailscale (~32 s con el calentamiento de CUDA).
+- **Privado:** a diferencia del quick tunnel, el puerto no queda expuesto a Internet; solo los nodos del tailnet llegan, y `/convert` sigue exigiendo `X-API-Key`.
+
+---
+
+
 FreeVC en T4 gratuita con túnel y arranque bajo demanda — 2026-12-04
 
 El clonador no abría su sesión de Colab y, cuando lo hacía, el bot caía a Replicate (sin crédito). Había tres problemas encadenados y ninguno era que se pidiera una L4: el launcher ya pedía `--gpu T4`, pero Colab rechazaba la asignación de forma transitoria y el script se rendía al primer intento. Además, `colab exec -f` recibía la ruta remota `/content/...` y fallaba con `FileNotFoundError` local, y el plan gratuito devuelve **HTTP 403** en el endpoint SSH, así que el forward local nunca conectaba.

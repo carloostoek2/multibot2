@@ -35,6 +35,19 @@ loginctl enable-linger ubuntu   # once, may need sudo
 Logs go to `~/freevc-colab/ondemand.log` and the journal
 (`journalctl --user -u freevc-ondemand`).
 
+The launcher exposes the Colab server through Tailscale when
+`~/freevc-colab/ts_authkey` exists (mode 600); otherwise it falls back to a
+Cloudflare quick tunnel. The host itself must be joined to the same tailnet:
+
+```bash
+sudo tailscale up --hostname=multibot2-ec2
+tailscale status
+```
+
+The Colab node is `freevc-colab` and the bot reaches it by MagicDNS
+(`http://freevc-colab.<tailnet>.ts.net`), which the launcher writes to
+`~/freevc-colab/url.txt`.
+
 ## Disk / temp dirs
 
 `/tmp` on this host is a small tmpfs. The unit therefore sets both:

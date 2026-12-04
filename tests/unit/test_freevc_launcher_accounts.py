@@ -35,12 +35,22 @@ def test_exec_sends_the_local_launcher_file():
     assert "-f /content/freevc_colab_start.py" not in text
 
 
-def test_launcher_publishes_a_cloudflare_tunnel_not_ssh():
-    """The free Colab plan rejects SSH (403); the tunnel is cloudflared."""
+def test_launcher_prefers_tailscale_with_cloudflare_fallback():
+    """The free Colab plan rejects SSH (403): Tailscale first, CF as fallback."""
     text = SCRIPT.read_text(encoding="utf-8")
-    assert "trycloudflare" in text
+    assert "SERVE_URL" in text
+    assert "TUNNEL_URL" in text
+    assert "ts_authkey" in text
     assert "ssh --proxy-mode" not in text
     assert "LOCAL_PORT" not in text
+
+
+def test_colab_start_wires_tailscale_serve():
+    text = (SCRIPT.parent / "freevc_colab_start.py").read_text(encoding="utf-8")
+    assert "def start_tailscale" in text
+    assert "tailscale" in text and "serve" in text
+    assert "SERVE_URL=" in text
+    assert "TUNNEL_URL=" in text
 
 
 def test_gpu_defaults_to_free_t4_with_one_fallback():
