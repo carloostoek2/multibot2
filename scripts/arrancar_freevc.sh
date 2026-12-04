@@ -265,8 +265,9 @@ if [ -z "$TUNNEL_URL" ]; then
   exit 1
 fi
 
+# El quick tunnel puede tardar ~90 s en resolver y enrutar; 3 min de margen.
 echo -n ">> Verificando $TUNNEL_URL/health"
-for _ in $(seq 1 30); do
+for _ in $(seq 1 90); do
   if curl -fsS --max-time 10 "$TUNNEL_URL/health" 2>/dev/null | grep -q '"model_loaded": *true'; then
     echo " ✅"
     echo "$TUNNEL_URL" > "$URL_FILE"
