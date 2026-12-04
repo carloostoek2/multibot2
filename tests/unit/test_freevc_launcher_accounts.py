@@ -35,6 +35,14 @@ def test_exec_sends_the_local_launcher_file():
     assert "-f /content/freevc_colab_start.py" not in text
 
 
+def test_launcher_publishes_a_cloudflare_tunnel_not_ssh():
+    """The free Colab plan rejects SSH (403); the tunnel is cloudflared."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "trycloudflare" in text
+    assert "ssh --proxy-mode" not in text
+    assert "LOCAL_PORT" not in text
+
+
 def test_gpu_defaults_to_free_t4_with_one_fallback():
     text = SCRIPT.read_text(encoding="utf-8")
     assert 'GPU_PRIMARY="${FREEVC_GPU:-T4}"' in text

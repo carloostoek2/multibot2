@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Start the self-hosted FreeVC 24k server on a Colab T4 and expose it locally.
+# Start the self-hosted FreeVC 24k server on a Colab T4 and expose it through
+# a Cloudflare quick tunnel (the free Colab plan rejects the SSH endpoint).
 #
 #   scripts/arrancar_freevc.sh              # arranca o reinicia el servidor
 #   scripts/arrancar_freevc.sh login        # cambia la cuenta de Google del clonador
@@ -23,8 +24,6 @@ KEYRING_DIR="$BASE_DIR/.colab-keyring"
 # HOME propio, cualquier comando de FreeVC podría leerlo o borrarlo.
 HOME_COLAB="$BASE_DIR/.colab-home"
 SETTINGS_COLAB="$HOME_COLAB/.config/colab-cli/settings.json"
-SSH_KEY="/home/ubuntu/.ssh/id_ed25519"
-LOCAL_PORT=8766
 SCRIPT_PATH="$(readlink -f "$0")"
 REPO_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 SES="freevc"
@@ -114,8 +113,7 @@ exigir_cuenta() {
 # OAuth, apaga la sesión vieja (seguiría gastando cuota bajo la cuenta
 # anterior) y borra el token del llavero aislado.
 login_freevc() {
-  echo ">> Deteniendo el túnel y la sesión FreeVC de la cuenta actual (si existe)"
-  pkill -f "freevc_forward_loop $BASE_DIR/forward.sh" 2>/dev/null || true
+  echo ">> Deteniendo la sesión FreeVC de la cuenta actual (si existe)"
   if tiene_cuenta; then
     timeout 30 env HOME="$HOME_COLAB" "$COLAB_BIN" --config "$COLAB_CFG" \
       stop -s "$SES" >/dev/null 2>&1 || true
@@ -211,6 +209,9 @@ chmod 600 "$KEY_FILE"
 KEY="$(cat "$KEY_FILE")"
 : > "$URL_FILE"
 echo down > "$STATE_FILE"
+# Limpia un forward SSH de instalaciones anteriores (el plan gratuito lo
+# rechaza con 403; ahora el túnel lo pone cloudflared dentro de Colab).
+pkill -f "freevc_forward_loop $BASE_DIR/forward.sh" 2>/dev/null || true
 
 # Stop the old Seed-VC session: the free Colab account only allows one GPU.
 if C sessions 2>/dev/null | grep -qF "[seedvc]"; then
@@ -255,58 +256,26 @@ timeout 1500 env HOME="$HOME_COLAB" "$COLAB_BIN" --config "$COLAB_CFG" exec -s "
   --env "FREEVC_API_KEY=$KEY" > "$BASE_DIR/ultimo_arranque.log" 2>&1 \
   || { echo "❌ Falló el arranque; ver $BASE_DIR/ultimo_arranque.log"; tail -n 40 "$BASE_DIR/ultimo_arranque.log"; exit 1; }
 
-# SSH proxy with the same token refresh as the old Colab setup.
-cat > "$BASE_DIR/freevc_ssh_proxy.sh" <<PROXY
-#!/usr/bin/env bash
-set -euo pipefail
-export XDG_DATA_HOME="$KEYRING_DIR"
-export HOME="$HOME_COLAB"
-CFG="$COLAB_CFG"
-SES="$SES"
-COLAB_BIN="$COLAB_BIN"
-COLAB_PY="$COLAB_PY"
-"\$COLAB_BIN" --config "\$CFG" sessions 2>/dev/null | grep -qF "[\$SES]" || { echo "[proxy] sesión \$SES no existe" >&2; exit 1; }
-"\$COLAB_PY" "$BASE_DIR/refresh_runtime_token.py" --config "\$CFG" --session "\$SES" >&2 || true
-exec "\$COLAB_BIN" --config "\$CFG" ssh --proxy-mode -s "\$SES" -i "$SSH_KEY" "\$@"
-PROXY
-chmod 700 "$BASE_DIR/freevc_ssh_proxy.sh"
+# El túnel lo publica freevc_colab_start.py dentro de Colab (quick tunnel de
+# Cloudflare); el plan gratuito rechaza el endpoint SSH con HTTP 403.
+TUNNEL_URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$BASE_DIR/ultimo_arranque.log" | tail -n 1 || true)"
+if [ -z "$TUNNEL_URL" ]; then
+  echo "❌ El servidor arrancó pero no publicó el túnel de Cloudflare."
+  tail -n 40 "$BASE_DIR/ultimo_arranque.log"
+  exit 1
+fi
 
-cat > "$BASE_DIR/forward.sh" <<FWD
-#!/usr/bin/env bash
-export XDG_DATA_HOME="$KEYRING_DIR"
-export HOME="$HOME_COLAB"
-while true; do
-  if ! "$COLAB_BIN" --config "$COLAB_CFG" sessions 2>/dev/null | grep -qF "[$SES]"; then
-    echo down > "$BASE_DIR/state"
-    echo "\$(date -Is) sesión $SES ya no existe; termina el forward"; exit 0
-  fi
-  rm -f "$BASE_DIR/ssh_freevc.sock"
-  ssh -N -M -S "$BASE_DIR/ssh_freevc.sock" -L 127.0.0.1:$LOCAL_PORT:127.0.0.1:8000 \\
-    -o "ProxyCommand=$BASE_DIR/freevc_ssh_proxy.sh" \\
-    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \\
-    -o ServerAliveInterval=25 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \\
-    -i "$SSH_KEY" root@colab-runtime
-  echo "\$(date -Is) forward caído (código \$?), reconectando en 5 s"
-  sleep 5
-done
-FWD
-chmod 700 "$BASE_DIR/forward.sh"
-pkill -f "freevc_forward_loop $BASE_DIR/forward.sh" 2>/dev/null || true
-nohup bash -c "exec -a freevc_forward_loop $BASE_DIR/forward.sh" >> "$BASE_DIR/forward.log" 2>&1 &
-echo $! > "$BASE_DIR/forward.pid"
-
-URL="http://127.0.0.1:$LOCAL_PORT"
-echo -n ">> Verificando $URL/health"
+echo -n ">> Verificando $TUNNEL_URL/health"
 for _ in $(seq 1 30); do
-  if curl -fsS --max-time 5 -H "X-API-Key: $KEY" "$URL/health" 2>/dev/null | grep -q '"model_loaded": *true'; then
+  if curl -fsS --max-time 10 "$TUNNEL_URL/health" 2>/dev/null | grep -q '"model_loaded": *true'; then
     echo " ✅"
-    echo "$URL" > "$URL_FILE"
+    echo "$TUNNEL_URL" > "$URL_FILE"
     echo up > "$STATE_FILE"
-    echo "URL: $URL | Clave: $KEY_FILE"
+    echo "URL: $TUNNEL_URL | Clave: $KEY_FILE"
     exit 0
   fi
   echo -n "."
   sleep 2
 done
-echo; echo "⚠️ /health no responde. Revisa $BASE_DIR/forward.log o $BASE_DIR/ultimo_arranque.log"
+echo; echo "⚠️ El túnel no responde. Revisa $BASE_DIR/ultimo_arranque.log"
 exit 1

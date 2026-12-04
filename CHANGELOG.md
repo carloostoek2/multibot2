@@ -7,6 +7,20 @@ La idea no es listar cada modificación del código, sino dejar constancia de la
 ---
 
 
+FreeVC en T4 gratuita con túnel y arranque bajo demanda — 2026-12-04
+
+El clonador no abría su sesión de Colab y, cuando lo hacía, el bot caía a Replicate (sin crédito). Había tres problemas encadenados y ninguno era que se pidiera una L4: el launcher ya pedía `--gpu T4`, pero Colab rechazaba la asignación de forma transitoria y el script se rendía al primer intento. Además, `colab exec -f` recibía la ruta remota `/content/...` y fallaba con `FileNotFoundError` local, y el plan gratuito devuelve **HTTP 403** en el endpoint SSH, así que el forward local nunca conectaba.
+
+- **GPU:** T4 por defecto (la del plan gratuito). `FREEVC_GPU` permite pedir otra primero y `FREEVC_GPU_FALLBACK` (T4) se intenta **una sola vez** si la primera falla; entre intentos se limpia la sesión a medias. `FREEVC_GPU=L4` pediría L4 una vez y luego T4.
+- **Arranque:** se corrigió la ruta de `colab exec -f` (el archivo se lee en la máquina local) y `freevc_colab_start.py` ahora levanta un **quick tunnel de Cloudflare** dentro de Colab y publica la URL. El túnel SSH anterior se elimina: esta cuenta recibe 403 incluso en una sesión CPU nueva.
+- **URL:** `url.txt` guarda la URL `https://…trycloudflare.com`; `/convert` sigue exigiendo `X-API-Key`, así que el túnel expone el puerto pero no el clon sin clave.
+- **Bajo demanda:** faltaba el daemon que atiende `start_request`. Se agrega `scripts/freevc_ondemand.sh` y `deploy/systemd/freevc-ondemand.service`; consulta `/health` antes de arrancar (no confía solo en `state`) y respeta un cooldown de 5 min tras un fallo.
+- **Config local:** `VOICE_CLONE_BACKEND=freevc` para no intentar Replicate mientras no hay crédito.
+- **Tests:** el launcher cubre la ruta local de `exec`, el fallback T4 y que el túnel sea Cloudflare y no SSH.
+
+---
+
+
 Cambio de cuenta del clonador de voz sin tocar ComfyUI — 2026-12-04
 
 El clonador ya usaba un llavero OAuth propio (`/home/ubuntu/freevc-colab/.colab-keyring`), pero no había una forma práctica de cambiar de cuenta: había que editar o borrar el llavero a mano. Ahora el lanzador expone `login`, `whoami` y `status`, equivalentes a los de `colab-comfy` pero sobre el llavero aislado, así que la cuenta de ComfyUI no se modifica.
