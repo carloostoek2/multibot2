@@ -105,6 +105,12 @@ servidor no está disponible:
   en cada clonación; URL vacía = FreeVC apagado.
 - Arranque: `scripts/arrancar_freevc.sh` levanta la sesión T4, arranca el
   servidor y publica la URL local; `scripts/parar_freevc.sh` la detiene.
+- Cuenta: el clonador usa su propio llavero
+  (`/home/ubuntu/freevc-colab/.colab-keyring`) y su propio `HOME`
+  (`/home/ubuntu/freevc-colab/.colab-home`), independientes de ComfyUI.
+  `scripts/arrancar_freevc.sh login` cambia la cuenta, `whoami` muestra la
+  activa y `status` resume cuenta, sesión y salud del servidor. En esta
+  máquina los atajos son `colab-freevc login|whoami|status`.
 - `VOICE_REF_SECONDS` (10 s), `VOICE_ROOM_TONE_ENABLED`,
   `VOICE_ROOM_TONE_DB` (−65) y `VOICE_ROOM_TONE_COLOR` (brown) controlan el
   post-proceso: EQ de cuerpo, ruido de sala y normalización a −16 LUFS.

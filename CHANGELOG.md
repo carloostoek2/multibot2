@@ -7,6 +7,18 @@ La idea no es listar cada modificación del código, sino dejar constancia de la
 ---
 
 
+Cambio de cuenta del clonador de voz sin tocar ComfyUI — 2026-12-04
+
+El clonador ya usaba un llavero OAuth propio (`/home/ubuntu/freevc-colab/.colab-keyring`), pero no había una forma práctica de cambiar de cuenta: había que editar o borrar el llavero a mano. Ahora el lanzador expone `login`, `whoami` y `status`, equivalentes a los de `colab-comfy` pero sobre el llavero aislado, así que la cuenta de ComfyUI no se modifica.
+
+- **Cuenta:** `scripts/arrancar_freevc.sh login` detiene la sesión y el túnel de la cuenta anterior, borra el token del llavero aislado y falla si no pudo borrarlo; `whoami` muestra la cuenta activa y `status` añade sesión y salud del servidor.
+- **Aislamiento:** colab-cli resuelve su `token.json` heredado con `~`, no con XDG, así que FreeVC usa además un `HOME` propio (`/home/ubuntu/freevc-colab/.colab-home`). Así no lee ni borra el token heredado de ComfyUI. El arranque exige un token válido propio y rechaza los corruptos.
+- **Acceso:** en esta máquina, `colab-freevc login|whoami|status` es equivalente (enlace en `/home/ubuntu/bin`); una opción desconocida termina con error en vez de arrancar por accidente.
+- **Tests:** `tests/unit/test_freevc_launcher_accounts.py` cubre help, whoami aislado, token corrupto, login con limpieza verificada, fallo al borrar, subcomando desconocido, rechazo de arranque sin cuenta y `parar_freevc.sh` con HOME aislado.
+
+---
+
+
 FreeVC self-hosted con EQ de cuerpo y ruido de sala — 2026-12-02
 
 Seed-VC no daba el resultado buscado: su rama timbre-only sonaba limpia pero artificial, la rama de estilo re-generaba palabras en español y el modelo está archivado. Las pruebas A/B en T4 mostraron que FreeVC 24k conserva el contenido (WER 0,0 % en una conversión entre hablantes) y, una vez caliente, convierte una nota de 60 s en ~3 s. Con EQ de cuerpo y una cama de ruido marrón el resultado deja de sonar a parlante pequeño y gana cuerpo sin volver al robot.
