@@ -759,20 +759,18 @@ CLONE_EQ_FILTER = (
     "equalizer=f=5000:t=q:w=1:g=1.5,"
     "acompressor=threshold=-18dB:ratio=3:attack=5:release=80:makeup=1,"
     # `latency=1` compensates alimiter's 5 ms lookahead delay. Without it the
-    # whole chain is delayed 5 ms and the edge trim below would cut clean
-    # audio while leaving the vocoder click at the new boundary.
+    # chain shifts the clip and drops the last few milliseconds of input.
     "alimiter=limit=0.89:latency=1"
 )
 VOICE_NOTE_BITRATE = "48k"
 VOICE_NOTE_APPLICATION = "audio"
 
 # FreeVC's vocoder leaves a click/pop on the first and last samples of the
-# cloned clip. Trim a few milliseconds off both edges after the EQ so the
-# delivered voice note starts and ends clean. `asetpts` resets the timeline
-# after the first cut; without it the second `atrim` (which works on
-# timestamps) is a no-op. Requires the `alimiter=latency=1` delay
-# compensation above, otherwise the 5 ms lookahead shifts the click into the
-# trimmed region.
+# cloned clip. The click is part of the incoming audio, so trim a few
+# milliseconds off both edges BEFORE the EQ chain: trimming after the chain
+# does not help because the filters shift/smear the edge transient. `asetpts`
+# resets the timeline after the first cut; without it the second `atrim`
+# (which works on timestamps) is a no-op.
 CLONE_EDGE_TRIM_MS = 5
 CLONE_EDGE_TRIM_SECONDS = CLONE_EDGE_TRIM_MS / 1000
 
@@ -834,7 +832,7 @@ def apply_eq_and_convert_to_voice_note(src: Path, dest: Path) -> Path:
         color, factor = tone
         filter_complex = (
             f"[1:a]highpass=f=50,lowpass=f=4000,volume={factor}[n];"
-            f"[0:a]{CLONE_EQ_FILTER},loudnorm=I=-16:TP=-1.5:LRA=11,{CLONE_EDGE_TRIM_FILTER}[vo];"
+            f"[0:a]{CLONE_EDGE_TRIM_FILTER},{CLONE_EQ_FILTER},loudnorm=I=-16:TP=-1.5:LRA=11[vo];"
             f"[vo][n]amix=inputs=2:duration=first:normalize=0[out]"
         )
         cmd = [
@@ -873,7 +871,7 @@ def apply_eq_and_convert_to_voice_note(src: Path, dest: Path) -> Path:
             "-i",
             str(src),
             "-af",
-            f"{CLONE_EQ_FILTER},loudnorm=I=-16:TP=-1.5:LRA=11,{CLONE_EDGE_TRIM_FILTER}",
+            f"{CLONE_EDGE_TRIM_FILTER},{CLONE_EQ_FILTER},loudnorm=I=-16:TP=-1.5:LRA=11",
             "-vn",
             "-c:a",
             "libopus",

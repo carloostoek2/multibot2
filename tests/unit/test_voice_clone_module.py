@@ -196,8 +196,8 @@ class TestCloneEqVoiceNote:
         assert "loudnorm=I=-16:TP=-1.5:LRA=11" in " ".join(cmd)
         joined = " ".join(cmd)
         assert CLONE_EDGE_TRIM_FILTER in joined
-        # The trim is the delivery step after the EQ/normalization chain.
-        assert joined.index("loudnorm=I=-16") < joined.index("atrim=start=0.005")
+        # The trim is applied to the incoming audio, before the EQ chain.
+        assert joined.index("atrim=start=0.005") < joined.index("highpass=f=70")
         assert "libopus" in cmd
         assert str(dest) in cmd
 
