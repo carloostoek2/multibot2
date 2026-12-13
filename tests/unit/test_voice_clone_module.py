@@ -9,6 +9,8 @@ from bot.voice_clone import (
     FREEVC_MODEL,
     FREEVC_MODEL_TYPE,
     CLONE_EQ_FILTER,
+    CLONE_EDGE_TRIM_FILTER,
+    CLONE_EDGE_TRIM_MS,
     _convert_to_wav,
     has_reference,
     save_reference,
@@ -158,6 +160,16 @@ class TestCloneEqVoiceNote:
         assert "equalizer=f=2800" in CLONE_EQ_FILTER
         assert "equalizer=f=5000" in CLONE_EQ_FILTER
         assert "alimiter=limit=0.89" in CLONE_EQ_FILTER
+        # Compensate the limiter lookahead so the edge trim lands on the click.
+        assert "latency=1" in CLONE_EQ_FILTER
+
+    def test_edge_trim_cuts_both_ends(self):
+        assert CLONE_EDGE_TRIM_MS == 5
+        # One cut at the start and one at the end (after reversing twice).
+        assert CLONE_EDGE_TRIM_FILTER.count("atrim=start=0.005") == 2
+        assert CLONE_EDGE_TRIM_FILTER.count("areverse") == 2
+        # atrim works on timestamps: reset PTS so the second cut is effective.
+        assert CLONE_EDGE_TRIM_FILTER.count("asetpts=PTS-STARTPTS") == 2
 
     def test_apply_eq_and_convert_invokes_ffmpeg(self, tmp_path):
         src = tmp_path / "clone.mp3"
@@ -182,6 +194,10 @@ class TestCloneEqVoiceNote:
         assert cmd[0] == "ffmpeg"
         assert any(CLONE_EQ_FILTER in part for part in cmd if isinstance(part, str))
         assert "loudnorm=I=-16:TP=-1.5:LRA=11" in " ".join(cmd)
+        joined = " ".join(cmd)
+        assert CLONE_EDGE_TRIM_FILTER in joined
+        # The trim is the delivery step after the EQ/normalization chain.
+        assert joined.index("loudnorm=I=-16") < joined.index("atrim=start=0.005")
         assert "libopus" in cmd
         assert str(dest) in cmd
 
@@ -208,6 +224,7 @@ class TestCloneEqVoiceNote:
         assert "anoisesrc=color=brown" in joined
         assert "amix=inputs=2" in joined
         assert "loudnorm=I=-16:TP=-1.5:LRA=11" in joined
+        assert CLONE_EDGE_TRIM_FILTER in joined
         assert "-filter_complex" in cmd
 
     def test_apply_eq_without_room_tone(self, tmp_path, monkeypatch):

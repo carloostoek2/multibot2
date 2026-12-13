@@ -758,10 +758,34 @@ CLONE_EQ_FILTER = (
     "equalizer=f=2800:t=q:w=1.2:g=-1.5,"
     "equalizer=f=5000:t=q:w=1:g=1.5,"
     "acompressor=threshold=-18dB:ratio=3:attack=5:release=80:makeup=1,"
-    "alimiter=limit=0.89"
+    # `latency=1` compensates alimiter's 5 ms lookahead delay. Without it the
+    # whole chain is delayed 5 ms and the edge trim below would cut clean
+    # audio while leaving the vocoder click at the new boundary.
+    "alimiter=limit=0.89:latency=1"
 )
 VOICE_NOTE_BITRATE = "48k"
 VOICE_NOTE_APPLICATION = "audio"
+
+# FreeVC's vocoder leaves a click/pop on the first and last samples of the
+# cloned clip. Trim a few milliseconds off both edges after the EQ so the
+# delivered voice note starts and ends clean. `asetpts` resets the timeline
+# after the first cut; without it the second `atrim` (which works on
+# timestamps) is a no-op. Requires the `alimiter=latency=1` delay
+# compensation above, otherwise the 5 ms lookahead shifts the click into the
+# trimmed region.
+CLONE_EDGE_TRIM_MS = 5
+CLONE_EDGE_TRIM_SECONDS = CLONE_EDGE_TRIM_MS / 1000
+
+
+def _edge_trim_filter(seconds: float = CLONE_EDGE_TRIM_SECONDS) -> str:
+    value = f"{seconds:.3f}"
+    return (
+        f"atrim=start={value},asetpts=PTS-STARTPTS,"
+        f"areverse,atrim=start={value},areverse,asetpts=PTS-STARTPTS"
+    )
+
+
+CLONE_EDGE_TRIM_FILTER = _edge_trim_filter()
 DEFAULT_ROOM_TONE_DB = -65.0
 DEFAULT_ROOM_TONE_COLOR = "brown"
 # Measured mean level of `anoisesrc=amplitude=1` after the band-limit filters.
@@ -810,7 +834,7 @@ def apply_eq_and_convert_to_voice_note(src: Path, dest: Path) -> Path:
         color, factor = tone
         filter_complex = (
             f"[1:a]highpass=f=50,lowpass=f=4000,volume={factor}[n];"
-            f"[0:a]{CLONE_EQ_FILTER},loudnorm=I=-16:TP=-1.5:LRA=11[vo];"
+            f"[0:a]{CLONE_EQ_FILTER},loudnorm=I=-16:TP=-1.5:LRA=11,{CLONE_EDGE_TRIM_FILTER}[vo];"
             f"[vo][n]amix=inputs=2:duration=first:normalize=0[out]"
         )
         cmd = [
@@ -849,7 +873,7 @@ def apply_eq_and_convert_to_voice_note(src: Path, dest: Path) -> Path:
             "-i",
             str(src),
             "-af",
-            f"{CLONE_EQ_FILTER},loudnorm=I=-16:TP=-1.5:LRA=11",
+            f"{CLONE_EQ_FILTER},loudnorm=I=-16:TP=-1.5:LRA=11,{CLONE_EDGE_TRIM_FILTER}",
             "-vn",
             "-c:a",
             "libopus",
@@ -895,6 +919,8 @@ __all__ = [
     "FREEVC_MODEL",
     "FREEVC_MODEL_TYPE",
     "CLONE_EQ_FILTER",
+    "CLONE_EDGE_TRIM_MS",
+    "CLONE_EDGE_TRIM_FILTER",
     "BACKEND_FREEVC",
     "BACKEND_REPLICATE",
     "BACKEND_AUTO",
