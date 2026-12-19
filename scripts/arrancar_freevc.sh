@@ -206,6 +206,41 @@ fi
 # válido, se pide iniciar sesión en vez de arrancar.
 exigir_cuenta || exit 1
 
+LOCK_FILE="${COLAB_GPU_LOCK:-$BASE_DIR/colab_gpu.lock}"
+LOCK_WAIT="${COLAB_LOCK_WAIT:-120}"
+WHISPER_DIR="${WHISPER_BASE_DIR:-/home/ubuntu/whisper-colab}"
+WHISPER_BUSY_WAIT="${WHISPER_BUSY_WAIT:-60}"
+
+whisper_busy() {
+  local peer_url_file="$WHISPER_DIR/url.txt"
+  local peer_key_file="$WHISPER_DIR/api_key"
+  [ -s "$peer_url_file" ] && [ -s "$peer_key_file" ] || return 1
+  local peer_url peer_key body
+  peer_url="$(cat "$peer_url_file")"
+  peer_key="$(cat "$peer_key_file")"
+  body="$(curl -fsS --max-time 5 -H "X-API-Key: $peer_key" "$peer_url/health" 2>/dev/null)" || return 1
+  printf '%s' "$body" | grep -Eq '"busy":[[:space:]]*true'
+}
+
+mkdir -p "$(dirname "$LOCK_FILE")"
+exec 9>"$LOCK_FILE"
+if ! flock -w "$LOCK_WAIT" 9; then
+  echo "❌ No se pudo adquirir el lock de GPU ($LOCK_FILE) en ${LOCK_WAIT}s."
+  exit 1
+fi
+
+# Esperar si Whisper está transcribiendo antes de tomar la GPU compartida.
+waited=0
+while whisper_busy; do
+  if [ "$waited" -ge "$WHISPER_BUSY_WAIT" ]; then
+    echo "⚠️ Whisper sigue ocupado tras ${WHISPER_BUSY_WAIT}s; abortando arranque de FreeVC."
+    exit 1
+  fi
+  echo ">> Whisper ocupado; esperando 5s (${waited}/${WHISPER_BUSY_WAIT}s)"
+  sleep 5
+  waited=$((waited + 5))
+done
+
 [ -s "$KEY_FILE" ] || (umask 077; openssl rand -hex 24 > "$KEY_FILE")
 chmod 600 "$KEY_FILE"
 KEY="$(cat "$KEY_FILE")"
@@ -219,6 +254,16 @@ pkill -f "freevc_forward_loop $BASE_DIR/forward.sh" 2>/dev/null || true
 if C sessions 2>/dev/null | grep -qF "[seedvc]"; then
   echo ">> Deteniendo la sesión Seed-VC anterior"
   C stop -s seedvc 2>/dev/null || true
+fi
+
+# Stop Whisper if running: the shared Colab account only allows one GPU.
+if C sessions 2>/dev/null | grep -qF "[whisper]"; then
+  echo ">> Deteniendo la sesión Whisper (GPU compartida)"
+  C stop -s whisper 2>/dev/null || true
+  if [ -d "$WHISPER_DIR" ]; then
+    : > "$WHISPER_DIR/url.txt"
+    echo down > "$WHISPER_DIR/state"
+  fi
 fi
 
 if C sessions 2>/dev/null | grep -qF "[$SES]"; then
