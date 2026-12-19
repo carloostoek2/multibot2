@@ -15,9 +15,27 @@ Este bot recibe videos de cualquier formato y los convierte automáticamente en 
 
 Historial de cambios: [CHANGELOG.md](CHANGELOG.md).
 
+## Estado actual: contenedores
+
+Producción corre en contenedores Docker con el stack
+`/home/ubuntu/stacks/multibot2/` (fuente de verdad: `compose.yaml`): el bot
+(`multibot2-bot`) y la API local de Telegram (`multibot2-local-api`), ambos
+`healthy`, sin puertos publicados y en la red interna `multibot2_net`. Los
+servicios systemd `multibot2-bot` y `multibot2-local-api` del host están
+`inactive`/`disabled`; nunca ejecutes contenedor y systemd a la vez (doble
+polling).
+
+`freevc-ondemand.service` sigue activo en el host como glue de Colab; no está
+containerizado y el contenedor del bot lo usa mediante el bind mount
+`/home/ubuntu/freevc-colab`.
+
+La instalación y ejecución local de este README son para **desarrollo**. Para
+operación, despliegue, rollback, secretos, reglas de seguridad y el legado de
+Railway, consulta [docs/CONTENEDORES.md](docs/CONTENEDORES.md).
+
 ## Requisitos
 
-Antes de comenzar, asegúrate de tener:
+Requisitos para desarrollo local. Antes de comenzar, asegúrate de tener:
 
 - **Python 3.9** o superior
 - **ffmpeg** instalado en tu sistema
@@ -33,9 +51,11 @@ python --version  # Debe ser 3.9+
 ffmpeg -version   # Debe mostrar información de ffmpeg
 ```
 
-## Instalación
+## Instalación local (desarrollo)
 
-Sigue estos pasos para instalar el bot:
+Sigue estos pasos para instalar el bot en tu entorno de desarrollo. En
+producción no se usa este flujo: se usa la imagen construida por el stack de
+Docker (ver [docs/CONTENEDORES.md](docs/CONTENEDORES.md)).
 
 ### 1. Clonar el repositorio
 
@@ -105,6 +125,9 @@ servidor no está disponible:
   en cada clonación; URL vacía = FreeVC apagado.
 - Arranque: `scripts/arrancar_freevc.sh` levanta la sesión T4, arranca el
   servidor y publica la URL local; `scripts/parar_freevc.sh` la detiene.
+- Host en producción: `freevc-ondemand.service` sigue activo en el host (no se
+  containerizó) y el contenedor del bot lee/escribe en
+  `/home/ubuntu/freevc-colab` mediante bind mount rw.
 - Cuenta: el clonador usa su propio llavero
   (`/home/ubuntu/freevc-colab/.colab-keyring`) y su propio `HOME`
   (`/home/ubuntu/freevc-colab/.colab-home`), independientes de ComfyUI.
@@ -118,13 +141,17 @@ servidor no está disponible:
 
 Detalle en `CHANGELOG.md` (2026-12-02).
 
-## Ejecución
+## Ejecución local (desarrollo)
 
-Para iniciar el bot:
+Para iniciar el bot en desarrollo:
 
 ```bash
 python run.py
 ```
+
+Producción corre en Docker (`multibot2-bot` y `multibot2-local-api`). Si pruebas
+con el token real en local, asegúrate de que ni el contenedor ni el systemd del
+host estén haciendo polling; nunca ejecutes dos pollers a la vez.
 
 Verás un mensaje como:
 ```
@@ -217,6 +244,12 @@ Para contribuir o modificar el bot:
 2. Instala dependencias de desarrollo (si las hay)
 3. Realiza tus cambios
 4. Prueba localmente antes de desplegar
+
+La instalación/ejecución local de este documento es solo para desarrollo. El
+despliegue a producción se hace con el stack de contenedores
+(`/home/ubuntu/stacks/multibot2/`) mediante `deploy.sh` o autodeploy al hacer
+push a `main`; revisa [docs/CONTENEDORES.md](docs/CONTENEDORES.md) antes de
+tocar producción.
 
 ## Licencia
 

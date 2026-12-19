@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Environment
 
-- **Local**: `.env` at project root, loaded via `python-dotenv`
-- **Production**: Railway (see `railway.toml`, `docker/railway-entrypoint.sh`)
-- **Python**: 3.11, entry point: `run.py` → `bot.main:main()`
+- **Local (desarrollo)**: `.env` en la raíz del proyecto, cargado con `python-dotenv`; venv `.venv` (Python 3.14.4).
+- **Production**: Docker Compose en `/home/ubuntu/stacks/multibot2/` (fuente de verdad: `compose.yaml`). Contenedores `multibot2-bot` y `multibot2-local-api`, red interna `multibot2_net`, sin puertos publicados; secretos montados en `/run/secrets`. `freevc-ondemand.service` sigue activo en el host. Detalle en `docs/CONTENEDORES.md`.
+- **Python**: 3.14.4 (venv del host y contenedor), entry point: `run.py` → `bot.main:main()`
 - **Config**: `bot/config.py` — `BotConfig` frozen dataclass; all env vars validated at startup. Singleton `config` at module level.
 
 ## Key Env Vars
@@ -16,8 +16,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `BOT_TOKEN` | Telegram bot token (required) |
 | `TELEGRAM_LOCAL_MODE` | Self-hosted Bot API for >50MB files (default: false) |
 | `TELEGRAM_API_BASE_URL` | Local Bot API URL (required if local mode) |
-| `COOKIES_FILE` | Path to cookies.txt for yt-dlp/gallery-dl auth |
-| `COOKIES_CONTENT_BASE64` | Base64-encoded cookies for Railway (decoded at startup) |
+| `COOKIES_FILE` | Path to cookies.txt for yt-dlp/gallery-dl auth (desarrollo local) |
+| `COOKIES_CONTENT_BASE64` | Base64-encoded cookies; en producción se exporta desde el secreto `cookies_content_base64` (decoded at startup) |
 | `LOG_LEVEL` | Python logging level (default: INFO) |
 
 ## Running Tests
@@ -28,6 +28,7 @@ pytest tests/unit/                     # Unit tests only
 pytest tests/unit/test_audio_effects_pitch.py -v  # Single file
 ```
 
+- Tests en la imagen del stack: `docker build -f /home/ubuntu/stacks/multibot2/Dockerfile --target test -t multibot2-bot:test /home/ubuntu/repos/multibot2` y `docker run --rm --network none -e BOT_TOKEN=123456:dummy multibot2-bot:test` (resultado documentado: 358 passed, 6 fallos preexistentes del repo; ver `docs/CONTENEDORES.md`).
 - Framework: `pytest` + `pytest-asyncio` (no `conftest.py`, no `pytest.ini`, no `pyproject.toml`)
 - Tests use `unittest.mock` (`MagicMock`, `AsyncMock`, `patch`) and `SimpleNamespace` for light mocks
 - Use `pytest.mark.asyncio` for async test functions
@@ -102,14 +103,23 @@ Cloud mode (standard Bot API, 50MB limit) vs Local mode (self-hosted `telegram-b
 
 Local dev: `COOKIES_FILE=cookies.txt` at project root.
 
-Railway production (no persistent volumes): encode cookies as `COOKIES_CONTENT_BASE64=<base64>`. `BotConfig._setup_cookies_from_base64()` decodes to `/tmp/cookies.txt` at startup. Priority: base64 > file path > no cookies.
+Producción (contenedores): las cookies viven en `/home/ubuntu/stacks/multibot2/secrets/cookies_content_base64` (archivo 600) y se montan en `/run/secrets`; `entrypoint.sh` las exporta como `COOKIES_CONTENT_BASE64`. **No pidas, leas, imprimas ni copies su contenido.** `BotConfig._setup_cookies_from_base64()` decodes to `/tmp/cookies.txt` at startup. Priority: base64 > file path > no cookies.
 
-## Docker / Railway
+## Docker (producción actual) / Railway (legado)
 
-- `Dockerfile`: multi-stage, installs ffmpeg + telegram-bot-api binary + Deno (for yt-dlp JS extractors) + nightly yt-dlp
-- `docker/railway-entrypoint.sh`: updates yt-dlp nightly, starts local Bot API server if `TELEGRAM_LOCAL_MODE=true`, then runs the bot
-- `docker-compose.yml`: local dev with local API mode, 2000MB upload limit
-- `railway.toml`: DOCKERFILE builder, `ON_FAILURE` restart (max 10)
+### Stack actual en Docker Compose
+
+- Fuente de verdad: `/home/ubuntu/stacks/multibot2/compose.yaml`.
+- Servicios: `local-api` (`multibot2-local-api`, imagen `aiogram/telegram-bot-api` fijada por digest, Bot API 10.5, sin puertos publicados) y `bot` (`multibot2-bot`, imagen `multibot2-bot:${IMAGE_TAG:-local}` construida desde este repo con el `Dockerfile` del stack).
+- `entrypoint.sh` (bot) exporta `BOT_TOKEN`, `REPLICATE_API_TOKEN` y `COOKIES_CONTENT_BASE64` desde `/run/secrets`; `entrypoint-local-api.sh` exporta `TELEGRAM_API_ID` y `TELEGRAM_API_HASH` y ejecuta `telegram-bot-api` como uid 1000.
+- Red interna `multibot2_net`; datos en `/home/ubuntu/data/multibot2:/data` rw y `/home/ubuntu/freevc-colab:/home/ubuntu/freevc-colab` rw.
+- Healthcheck del bot: solo liveness (`pgrep -f /opt/venv/bin/python run.py`); no verifica la conexión con Telegram.
+- `freevc-ondemand.service` sigue activo en el host (glue de Colab); no se containerizó.
+- Operación, despliegue, autodeploy (push a `main`), rollback y reglas de seguridad: `docs/CONTENEDORES.md` y `/home/ubuntu/stacks/AGENTS.md`. Cada cambio se commitea y se pushea a `main`; el push dispara autodeploy a producción, así que deja el repo limpio antes de empujar.
+
+### Legado Railway (no activo en producción)
+
+El repo conserva `railway.toml`, `Dockerfile`, `docker/railway-entrypoint.sh` y `docker-compose.yml` como legado histórico. La producción actual es el stack local de Docker Compose; no asumas que Railway esté activo ni borres esos archivos o recursos sin aprobación.
 
 ## Planning Docs
 
