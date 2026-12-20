@@ -89,6 +89,11 @@ Variables de paths de datos: `VOICE_REFS_DIR=/data/voice_refs`,
 - Scripts y unidades relacionados en el repo: `scripts/arrancar_freevc.sh`,
   `scripts/parar_freevc.sh`, `scripts/freevc_ondemand.sh`,
   `deploy/systemd/freevc-ondemand.service`.
+- **GPU compartida con DianaV2 (`whisper-colab`):** `scripts/arrancar_freevc.sh`
+  adquiere el bloqueo compartido `/home/ubuntu/freevc-colab/colab_gpu.lock`
+  antes de levantar `freevc`. Si la sesión `whisper` de DianaV2 está ocupada
+  (`busy: true`), espera hasta `WHISPER_BUSY_WAIT` (default 60 s) y aborta sin
+  interrumpirla; si está libre, la detiene y actualiza `/home/ubuntu/whisper-colab/state`.
 
 ## 5. Secretos y configuración
 
