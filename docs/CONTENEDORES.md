@@ -192,8 +192,10 @@ Los pushes a `main` del repo `/home/ubuntu/repos/multibot2` disparan:
   omite el build duplicado.
 - Para pausar el autodeploy de este stack, edita `ENABLED_STACKS` en
   `/home/ubuntu/stacks/scripts/autodeploy.conf` (con aprobación).
-- **Cada cambio se commitea y se pushea a `main`:** el push dispara el autodeploy
-  en producción. Deja el repo limpio antes de empujar.
+- **Cada cambio se commitea en su propia rama desde `dev` y entra por PR a `dev`**
+  (ver `/home/ubuntu/stacks/FLUJO_RAMAS.md`); llega a `main` con el PR de release
+  `dev` → `main`, y ese merge dispara el autodeploy en producción. Deja el repo
+  limpio antes de empujar.
 
 ### Rollback manual / emergencia
 
@@ -260,7 +262,7 @@ Los pushes a `main` del repo `/home/ubuntu/repos/multibot2` disparan:
   alcance.
 - No montes `/var/run/docker.sock` en contenedores ni uses contenedores
   privilegiados.
-- Cada cambio se commitea y se pushea a `main`; el push dispara autodeploy a
+- Los cambios entran por PR a `dev` y llegan a `main` con el PR de release `dev` → `main` (ver `/home/ubuntu/stacks/FLUJO_RAMAS.md`); ese merge dispara autodeploy a
   producción. Deja el repo limpio antes de empujar.
 - No ejecutes contenedor y systemd del mismo servicio a la vez (doble polling).
 - No detengas ni borres `freevc-ondemand.service`; sigue activo en el host.
