@@ -1,5 +1,21 @@
 # CLAUDE.md
 
+## Flujo de ramas (obligatorio)
+
+Doc completo: `/home/ubuntu/stacks/FLUJO_RAMAS.md`.
+
+- `dev` es la rama de integración. Cada cambio va en su propia rama desde `dev`
+  (`feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`), commit convencional,
+  push de ESA rama y PR contra `dev` (squash merge).
+- Prohibido pushear directo a `dev` o a `main`: GitHub lo rechaza (rama protegida)
+  y el hook local `pre-push` lo bloquea. No trabajes en `main`.
+- `main` es producción: solo entra por PR `dev` → `main` (release, merge commit);
+  ese merge dispara el auto-deploy. Hotfix: rama desde `main`, PR a `main`, y
+  back-merge a `dev`.
+- Antes de mergear un PR: revisión registrada en el PR con veredicto y tests en
+  verde. Herramientas: `scripts/nueva-rama.sh`, `scripts/cerrar-pr.sh` en
+  `/home/ubuntu/stacks/scripts/`.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Environment
@@ -115,7 +131,7 @@ Producción (contenedores): las cookies viven en `/home/ubuntu/stacks/multibot2/
 - Red interna `multibot2_net`; datos en `/home/ubuntu/data/multibot2:/data` rw y `/home/ubuntu/freevc-colab:/home/ubuntu/freevc-colab` rw.
 - Healthcheck del bot: solo liveness (`pgrep -f /opt/venv/bin/python run.py`); no verifica la conexión con Telegram.
 - `freevc-ondemand.service` sigue activo en el host (glue de Colab); no se containerizó.
-- Operación, despliegue, autodeploy (push a `main`), rollback y reglas de seguridad: `docs/CONTENEDORES.md` y `/home/ubuntu/stacks/AGENTS.md`. Cada cambio se commitea y se pushea a `main`; el push dispara autodeploy a producción, así que deja el repo limpio antes de empujar.
+- Operación, despliegue, autodeploy (merge del PR de release `dev` → `main`), rollback y reglas de seguridad: `docs/CONTENEDORES.md` y `/home/ubuntu/stacks/AGENTS.md`. Los cambios entran por PR a `dev` y llegan a `main` con el PR de release `dev` → `main` (ver «Flujo de ramas»); ese merge dispara autodeploy a producción, así que deja el repo limpio antes de empujar.
 
 ### Legado Railway (no activo en producción)
 

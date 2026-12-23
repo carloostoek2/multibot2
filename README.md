@@ -247,9 +247,10 @@ Para contribuir o modificar el bot:
 
 La instalación/ejecución local de este documento es solo para desarrollo. El
 despliegue a producción se hace con el stack de contenedores
-(`/home/ubuntu/stacks/multibot2/`) mediante `deploy.sh` o autodeploy al hacer
-push a `main`; revisa [docs/CONTENEDORES.md](docs/CONTENEDORES.md) antes de
-tocar producción.
+(`/home/ubuntu/stacks/multibot2/`) mediante `deploy.sh` o autodeploy al mergear
+el PR de release a `main`; revisa [docs/CONTENEDORES.md](docs/CONTENEDORES.md) antes de
+tocar producción. El flujo de ramas (rama de cambio desde `dev` → PR a `dev`) está
+en `/home/ubuntu/stacks/FLUJO_RAMAS.md`.
 
 ## Licencia
 
